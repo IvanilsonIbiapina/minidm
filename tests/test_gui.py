@@ -9,7 +9,8 @@ Só a lógica pura e o construtor de comando do player — sem abrir janelas
 * `dashboard.eta` calcula o tempo restante (casos-limite);
 * `dnd.urls_from_*` convertem drop/colagem em URLs (formato Windows);
 * `theme.resolve`/`next_theme` alternam claro/escuro;
-* contraste WCAG do tema CLARO (≥4.5:1) em todo par de texto;
+* contraste WCAG do tema CLARO (≥4.5:1) e do tema ESCURO em todo par
+  de texto (fundos reais, inclusive `select_bg`);
 * hover da fila: realce por linha, seleção vence, sem repintar à toa;
 * API local vem **ligada por padrão** (`api_enabled`);
 * `player._fit_box` escala mantendo proporção e pares;
@@ -43,7 +44,7 @@ from minidm.dashboard import eta, eta_seconds
 from minidm.dnd import read_url_file, urls_from_clipboard, urls_from_drop
 from minidm.gui import (MinidmApp, _best_playable, kind_badge, progress_bar,
                         sort_rows)
-from minidm.theme import LIGHT, next_theme, resolve
+from minidm.theme import DARK, LIGHT, next_theme, resolve
 
 
 def _q(**kw):
@@ -322,16 +323,18 @@ class TestTema(unittest.TestCase):
                                 f"{pal.name}.{field}")
 
 
+def _luminancia(h: str) -> float:
+    """WCAG 2.1 — luminância relativa de um #hex (puro)."""
+    h = h.lstrip("#")
+    ch = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    ch = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+          for c in ch]
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+
+
 def _contraste(a: str, b: str) -> float:
     """WCAG 2.1 — razão de contraste pela luminância relativa (puro)."""
-    def _lum(h: str) -> float:
-        h = h.lstrip("#")
-        ch = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-        ch = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-              for c in ch]
-        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
-
-    la, lb = _lum(a), _lum(b)
+    la, lb = _luminancia(a), _luminancia(b)
     return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 
 
@@ -373,6 +376,71 @@ class TestContrasteLight(unittest.TestCase):
                 self.assertGreaterEqual(
                     r, 4.5, f"branco sobre {campo} "
                     f"{getattr(LIGHT, campo)} = {r:.2f}:1")
+
+
+class TestContrasteDark(unittest.TestCase):
+    """WCAG AA (≥4.5:1) em TODO par de texto do tema escuro.
+
+    Mesmos padrões do claro: fundos = onde a cor aparece na UI, inclusive
+    `select_bg` (a tag de estado pode pintar por cima do estilo
+    `selected`) e as listras de hover. Duas diferenças, porque o uso no
+    tema escuro é distinto:
+
+    * `accent` aqui é SÓ cor de fundura (barra de progresso, botão ativo,
+      fundo do toast) — `gui.py` nunca o desenha como texto (o azul de
+      texto é `accent_dark`); ele é coberto como não-texto (≥3:1) e como
+      fundo do toast;
+    * o texto dos toasts no escuro é ESCURO (`gui._toast`): as cores de
+      toast são claras o bastante para o branco reprovar (2,27:1 no
+      âmbar) e escuras o bastante para reprovar como texto sobre
+      `select_bg` — os dois lados não dá para satisfazer com branco.
+    """
+
+    FUNDOS = ("window", "frame", "surface", "row_even", "row_odd",
+              "select_bg", "entry_bg", "list_bg", "hover_even", "hover_odd")
+    TEXTO = ("text", "text_dim", "accent_dark", "success", "warn", "error")
+    PARES_EXTRAS = (("heading_fg", "heading_bg"), ("entry_fg", "entry_bg"),
+                    ("list_fg", "list_bg"), ("list_fg", "select_bg"),
+                    ("text", "heading_bg"))
+    TOAST_FG = "#14161a"              # gui._toast usa no tema escuro
+
+    def test_cor_de_texto_sobre_qualquer_fundo(self):
+        for fg in self.TEXTO:
+            for bg in self.FUNDOS:
+                with self.subTest(fg=fg, bg=bg):
+                    r = _contraste(getattr(DARK, fg), getattr(DARK, bg))
+                    self.assertGreaterEqual(
+                        r, 4.5, f"{fg} {getattr(DARK, fg)} sobre {bg} "
+                        f"{getattr(DARK, bg)} = {r:.2f}:1")
+
+    def test_rótulos_de_widget(self):
+        for fg, bg in self.PARES_EXTRAS:
+            with self.subTest(fg=fg, bg=bg):
+                r = _contraste(getattr(DARK, fg), getattr(DARK, bg))
+                self.assertGreaterEqual(r, 4.5, f"{fg} sobre {bg} = {r:.2f}")
+
+    def test_texto_escuro_dos_toasts(self):
+        for campo in ("accent", "success", "warn", "error"):
+            with self.subTest(campo=campo):
+                r = _contraste(self.TOAST_FG, getattr(DARK, campo))
+                self.assertGreaterEqual(
+                    r, 4.5, f"{self.TOAST_FG} sobre {campo} "
+                    f"{getattr(DARK, campo)} = {r:.2f}:1")
+
+    def test_accent_nao_texto(self):
+        # preenchimento da barra/botão: não-texto importante >= 3:1
+        for bg in ("progress_trough", "surface", "frame"):
+            with self.subTest(bg=bg):
+                r = _contraste(DARK.accent, getattr(DARK, bg))
+                self.assertGreaterEqual(
+                    r, 3.0, f"accent sobre {bg} = {r:.2f}:1")
+
+    def test_tema_escuro_continua_escuro(self):
+        # clarear o texto não pode virar tema claro: fundos seguem ≤ L 0,10
+        for campo in self.FUNDOS + ("heading_bg", "progress_trough"):
+            with self.subTest(campo=campo):
+                L = _luminancia(getattr(DARK, campo))
+                self.assertLessEqual(L, 0.10, f"{campo} L={L:.3f}")
 
 
 class TestHoverLinha(unittest.TestCase):

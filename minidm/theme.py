@@ -5,9 +5,12 @@ Treeview (listras odd/even + realce de hover) + widgets `tk` puros
 (Listbox/fundo de janela). Trocar o tema em tempo de execução é só
 reaplicar (`MinidmApp._apply_theme`).
 
-Contraste: os pares de texto do claro ficam em ≥4.5:1 (WCAG 2.1 AA,
-luminância relativa) sobre qualquer fundo da paleta — inclusive
-`select_bg` — e o texto branco dos toasts sobre `accent/success/warn`.
+Contraste: os pares de texto dos DOIS temas ficam em ≥4.5:1 (WCAG 2.1
+AA, luminância relativa) sobre qualquer fundo da paleta — inclusive
+`select_bg`. No claro o texto dos toasts é branco; no escuro as cores de
+toast são claras, então `gui._toast` usa texto escuro ali. `accent` do
+escuro só aparece como FUNDURA (barra de progresso, botão ativo, toast)
+— ≥3:1 contra os vizinhos — porque o texto azul é `accent_dark`.
 
 `resolve("auto")` hoje cai no claro (deteccao de tema do SO pode entrar
 depois); nome desconhecido também cai no claro — a GUI nunca fica sem
@@ -63,12 +66,15 @@ LIGHT = Palette(
     progress_trough="#d7dbe2", border="#c9ced6",
 )
 
+# cinza/azul/verde/âmbar/vermelho CLAREADOS p/ ≥4.5:1 (WCAG) sobre todos
+# os fundos escuros — inclusive select_bg (#33465c), o mais claro; mesma
+# escala em R/G/B (matiz intacta). Fundos intactos: o tema segue escuro.
 DARK = Palette(
     name="dark",
     window="#1e2024", frame="#26292e", surface="#2c3036",
-    text="#e7e9ee", text_dim="#9aa0ab",
-    accent="#3d9be9", accent_dark="#5cb0f5",
-    success="#3fbe6a", warn="#e0a030", error="#e05555",
+    text="#e7e9ee", text_dim="#adb4c0",
+    accent="#3d9be9", accent_dark="#62bbff",
+    success="#43cb71", warn="#e9a732", error="#ff9696",
     row_even="#2a2d33", row_odd="#242730",
     hover_even="#2e3845", hover_odd="#2b3544",
     heading_bg="#26292e", heading_fg="#c3c8d2",

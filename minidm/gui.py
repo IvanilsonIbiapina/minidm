@@ -1135,8 +1135,10 @@ class MinidmApp(_Root):
         y = self.winfo_rooty() + self.winfo_height() - h - 46
         top.geometry(f"{w}x{h}+{x}+{y}")
         top.configure(bg=colors.get(kind, pal.accent))
+        # escuro: as cores de toast são claras -> texto escuro (WCAG ≥4.5)
+        toast_fg = "#14161a" if pal.name == "dark" else "#ffffff"
         lbl = tk.Label(top, text=msg, bg=colors.get(kind, pal.accent),
-                       fg="#ffffff", font=("Segoe UI", 10), anchor="w",
+                       fg=toast_fg, font=("Segoe UI", 10), anchor="w",
                        justify="left", padx=12, pady=8, wraplength=w - 24)
         lbl.pack(fill="both", expand=True)
         if u:
