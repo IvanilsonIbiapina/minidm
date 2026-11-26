@@ -309,8 +309,13 @@ function render(tasks) {
 }
 
 function setConn(ok) {
-  $("#conn").classList.toggle("off", !ok);
-  $("#conn").title = ok ? "API local conectada" : "sem conexão com a API";
+  const c = $("#conn");
+  c.classList.toggle("off", !ok);
+  c.title = ok ? "API local conectada" : "sem conexão com a API";
+  // estado em texto p/ leitor de tela (o ● é mudo via aria-hidden)
+  const sr = c.querySelector(".sr-only");
+  const txt = ok ? "conectado" : "offline";
+  if (sr && sr.textContent !== txt) sr.textContent = txt;
   if (!ok) $("#counts").innerHTML = "<b>sem conexão</b> com a API local";
 }
 

@@ -377,5 +377,44 @@ class WebuiServeTest(unittest.TestCase):
         self.assertIn(b".skel-line", css)
         self.assertRegex(css, rb"\.skel-line\s*\{[^}]*animation")
 
+    def test_badges_e_conn_legiveis(self):
+        """Item 11 do design: badge 12px com cor de texto medida por
+        tema (≥4.5:1 sobre a cor mista 22% no card) e .conn 11px com
+        estado textual sr-only ("conectado/offline") escrito no setConn;
+        o ponto ● é mudo (aria-hidden). --warn light (#9a6a00)
+        continua intocado (contrato da §2.5)."""
+        _, _, css = self._get("/webui/style.css")
+        self.assertRegex(css, rb"\.badge\s*\{[^}]*font-size:\s*12px")
+        self.assertRegex(css, rb"\.conn\s*\{[^}]*font-size:\s*11px")
+        # variáveis de texto por tema (medidas: pior par 4.53:1)
+        for name, light, dark in (
+            (b"--state-run", b"#1a5cc4", b"#7db3ff"),
+            (b"--state-warn", b"#7a5200", b"#e0a33a"),
+            (b"--state-ok", b"#0d6b3f", b"#2fbf71"),
+            (b"--state-err", b"#a8241c", b"#ff8f88"),
+        ):
+            self.assertIn(name + b": " + light, css)   # claro
+            self.assertIn(name + b": " + dark, css)    # escuro (base)
+        # badges e .conn usam a cor medida, não a crua do tema
+        self.assertIn(b"color: var(--state-run)", css)
+        self.assertIn(b"color: var(--state-err)", css)
+        self.assertRegex(css, rb"\.conn\s*\{[^}]*var\(--state-ok\)")
+        self.assertIn(b".conn.off", css)
+        # sr-only existe (estado do .conn p/ leitor de tela)
+        self.assertIn(b".sr-only", css)
+        _, _, js = self._get("/webui/app.js")
+        self.assertIn(b'querySelector(".sr-only")', js)
+        self.assertIn(b'"conectado"', js)
+        self.assertIn(b'"offline"', js)
+        # o ● vira mudo e o texto inicial nasce no markup
+        _, _, html = self._get("/")
+        self.assertRegex(
+            html, rb'id="conn".*aria-hidden="true".*class="sr-only"',
+        )
+        self.assertIn(b">verificando</span>", html)
+        # contrato da §2.5: --warn light continua o garantido
+        self.assertIn(b"--warn: #9a6a00", css)
+
+
 if __name__ == "__main__":
     unittest.main()
