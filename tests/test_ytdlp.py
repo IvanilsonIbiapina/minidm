@@ -104,6 +104,11 @@ class YtdlpBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="minidm-ytdlp-")
         self._old_env = os.environ.get("MINIDM_YTDLP")
+        # supports_remote_components/version são lru_cache GLOBAL: sem
+        # limpar aqui o resultado depende da ordem dos testes (um caso
+        # anterior pode ter cacheado True e o assertFalse reprovava)
+        ytdlp.version.cache_clear()
+        ytdlp.supports_remote_components.cache_clear()
 
     def tearDown(self):
         if self._old_env is None:
@@ -111,6 +116,8 @@ class YtdlpBase(unittest.TestCase):
         else:
             os.environ["MINIDM_YTDLP"] = self._old_env
         shutil.rmtree(self.tmp, ignore_errors=True)
+        ytdlp.version.cache_clear()
+        ytdlp.supports_remote_components.cache_clear()
 
     def use_stub(self, info=FAKE_INFO, returncode=0):
         stub = write_stub(self.tmp, info, returncode)
