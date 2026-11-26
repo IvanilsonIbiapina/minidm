@@ -93,9 +93,22 @@
   </div>
 </div>
 
-<main id="list" class="list" aria-live="polite"></main>
+<!-- esqueleto do 1º carregamento: fica até o primeiro render OK
+     (app.js tira do DOM e desliga o aria-busy) -->
+<main id="list" class="list" aria-live="polite" aria-busy="true">
+  <div class="skel" aria-hidden="true">
+    <span class="skel-line w60"></span>
+    <span class="skel-line w40"></span>
+  </div>
+  <div class="skel" aria-hidden="true">
+    <span class="skel-line w40"></span>
+    <span class="skel-line w80"></span>
+  </div>
+</main>
 
-<div id="empty" class="empty">
+<!-- nasce escondido: "fila vazia" só é fato depois dos dados chegarem
+     (o render do 1º poll é quem pode exibi-lo) -->
+<div id="empty" class="empty" hidden>
   <p id="empty-msg">Nada na fila ainda — cole um link acima.</p>
   <button id="empty-paste" type="button">Colar da área de transferência</button>
 </div>

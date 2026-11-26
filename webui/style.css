@@ -271,6 +271,29 @@ select {
   padding: 4px 14px;
 }
 
+/* esqueleto do 1º carregamento: contorno de card com 2 linhas e pulso
+   sutil (só opacidade). Some do DOM no primeiro render OK; quem pediu
+   menos movimento recebe o pulso estático (bloco reduced-motion) */
+.skel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.skel-line {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--card2);
+  animation: skel-pulse 1.2s ease-in-out infinite;
+}
+.skel-line.w40 { width: 40%; }
+.skel-line.w60 { width: 60%; }
+.skel-line.w80 { width: 80%; }
+@keyframes skel-pulse { 50% { opacity: .4; } }
+
 .card {
   background: var(--card);
   border: 1px solid var(--border);

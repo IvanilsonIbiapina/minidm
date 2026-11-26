@@ -349,6 +349,33 @@ class WebuiServeTest(unittest.TestCase):
         for sel in (b".cfg-group", b".fld", b".pick-row", b".sheet-acts"):
             self.assertIn(sel, css)
 
+    def test_esqueleto_do_primeiro_carregamento(self):
+        """Item 10 do design: esqueleto discreto no #list até o 1º
+        render OK — nasce com aria-busy="true", o render tira os .skel
+        do DOM e desliga o aria-busy (flag bootDone); o #empty nasce
+        escondido ("fila vazia" só é fato depois dos dados); pulso
+        mínimo (só opacidade) com guarda de reduced-motion global."""
+        _, _, html = self._get("/")
+        # #list nasce ocupado com o esqueleto
+        self.assertRegex(
+            html, rb'id="list"[^>]*aria-busy="true"',
+        )
+        self.assertEqual(html.count(b'class="skel"'), 2)
+        self.assertIn(b'aria-hidden="true"', html)      # mudo p/ leitor
+        # "fila vazia" não aparece antes do primeiro poll
+        self.assertRegex(html, rb'<div id="empty" class="empty" hidden>')
+        # app.js: 1º render remove o esqueleto e encerra o carregamento
+        _, _, js = self._get("/webui/app.js")
+        self.assertIn(b"bootDone", js)
+        self.assertIn(b'list.querySelectorAll(".skel")', js)
+        self.assertIn(b'setAttribute("aria-busy", "false")', js)
+        # o esqueleto some do DOM, não só some visualmente
+        self.assertIn(b".remove()", js)
+        # pulso sutil no CSS (o bloco reduced-motion global já o mata)
+        _, _, css = self._get("/webui/style.css")
+        self.assertIn(b"@keyframes skel-pulse", css)
+        self.assertIn(b".skel-line", css)
+        self.assertRegex(css, rb"\.skel-line\s*\{[^}]*animation")
 
 if __name__ == "__main__":
     unittest.main()

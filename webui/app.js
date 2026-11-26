@@ -260,8 +260,16 @@ function updateCard(el, t) {
     st !== "downloading" && st !== "queued";
 }
 
+/* remove o esqueleto do 1º carregamento (bootDone = já há dados) */
+let bootDone = false;
+
 function render(tasks) {
   const list = $("#list");
+  if (!bootDone) {
+    bootDone = true;
+    list.querySelectorAll(".skel").forEach((el) => el.remove());
+    list.setAttribute("aria-busy", "false");
+  }
   taskById.clear();
   for (const t of tasks) taskById.set(t.id, t);
   lastOrder = tasks.map((t) => t.id);   // ordem completa p/ subir/descer
