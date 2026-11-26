@@ -321,6 +321,34 @@ class WebuiServeTest(unittest.TestCase):
                 rb'id="' + sid + rb'"[^>]*>\s*<div class="sheet" role="dialog"',
             )
 
+    def test_sheet_com_hierarquia(self):
+        """Item 9 do design: hierarquia dentro do sheet — pega
+        (drag-handle) no topo via .sheet::before (sumindo no modal
+        centralizado), sombra própria sobre o backdrop, marcador de
+        cor nas legendas dos fieldsets e ações separadas por régua.
+        Os seletores .cfg-group/.fld/.pick-row/.sheet-acts são
+        garantidos — não renomear."""
+        _, _, css = self._get("/webui/style.css")
+        self.assertIn(b".sheet::before", css)               # drag-handle
+        self.assertRegex(
+            css,
+            rb"\.sheet\s*\{[^}]*box-shadow",                # sombra própria
+        )
+        self.assertIn(b".cfg-group legend::before", css)    # marcador de cor
+        self.assertRegex(
+            css,
+            rb"\.sheet-acts\s*\{[^}]*border-top",           # régua das ações
+        )
+        # modal centralizado esconde a pega (sem gesto de puxar)
+        self.assertRegex(
+            css,
+            rb"@media \(min-width: 700px\)\s*\{[^@]*"
+            rb"\.sheet::before\s*\{\s*display:\s*none",
+        )
+        # seletores da §2.5 continuam no CSS (contrato existente)
+        for sel in (b".cfg-group", b".fld", b".pick-row", b".sheet-acts"):
+            self.assertIn(sel, css)
+
 
 if __name__ == "__main__":
     unittest.main()

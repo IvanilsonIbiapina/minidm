@@ -464,6 +464,17 @@ select {
   text-transform: uppercase;
   color: var(--muted);
 }
+/* item 9 do design: marcador de cor liga a legenda ao grupo
+   (mesmo accent do tema — hierarquia visual dos fieldsets) */
+.cfg-group legend::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--accent);
+  margin-right: 6px;
+}
 
 .fld {
   display: flex;
@@ -492,11 +503,15 @@ select {
 .pick-row input { flex: 1; min-width: 0; }
 .pick-row button { flex-shrink: 0; }
 
+/* item 9 do design: ações agrupadas atrás de uma régua — o olho
+   separa "campos" de "decisão" (secundária à esquerda, primária
+   à direita, como já marca o .primary) */
 .sheet-acts {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
 /* ------------------------------------------- guia da extensão (1º uso) */
@@ -605,11 +620,25 @@ select {
   background: var(--bg2);
   border: 1px solid var(--border);
   border-radius: var(--radius) var(--radius) 0 0;
+  /* sombra própria: separa o painel do backdrop escuro atrás */
+  box-shadow: 0 -14px 44px rgba(0, 0, 0, .45);
   padding: 14px;
   padding-bottom: calc(14px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* item 9 do design: pega (drag-handle) no topo do sheet — alinha com
+   o gesto de puxar para fechar; em modal centralizado não há pega */
+.sheet::before {
+  content: "";
+  width: 42px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  align-self: center;
+  flex-shrink: 0;
 }
 
 .sheet-head {
@@ -647,7 +676,11 @@ select {
 
 @media (min-width: 700px) {
   .sheet-back { align-items: center; }
-  .sheet { border-radius: var(--radius); }
+  .sheet {
+    border-radius: var(--radius);
+    box-shadow: 0 20px 56px rgba(0, 0, 0, .5);
+  }
+  .sheet::before { display: none; }   /* modal centralizado: sem pega */
 }
 
 @media (min-width: 700px) {
