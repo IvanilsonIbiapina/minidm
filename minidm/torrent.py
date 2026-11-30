@@ -24,6 +24,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import threading
@@ -47,6 +48,19 @@ BOOT_DELAY = 0.25
 # torrent sem sementes. Depois de META_TIMEOUT s viramos erro com a
 # instrução em vez de congelar a tarefa em "resolvendo metadados…"
 META_TIMEOUT = 120.0
+
+# RPC tolerante a engasgo: quando o aria2 está gravando um pacote grande
+# (ou bate em disco cheio) o servidor JSON-RPC pode ficar mudo por ~15 s.
+# Antes, um único timeout de 5 s matava a tarefa como "torrent falhou:
+# timed out". Leituras (tellStatus/getFiles/getVersion) são repetidas;
+# addUri/addTorrent NÃO (repetir poderia duplicar o download).
+RPC_TRIES = 3
+RPC_RETRY_DELAY = 1.0
+_RPC_RETRY = {"aria2.tellStatus", "aria2.getFiles", "aria2.getVersion"}
+
+# folga mínima exigida além dos bytes que faltam (metadados do aria2,
+# .aria2 de controle e fragmentação do sistema de arquivos)
+SPACE_MARGIN = 64 * 1024 * 1024
 
 _MAGNET_BTIH = re.compile(r"xt=urn:btih:([0-9a-fA-F]{40}|[A-Za-z2-7]{32})",
                           re.IGNORECASE)
@@ -86,6 +100,11 @@ def _magnet_dn(url: str) -> str:
         return ""
 
 
+def _gib(n: float) -> str:
+    """Tamanho legível p/ as mensagens de espaço (2 casas, base 1024)."""
+    return f"{n / 2 ** 30:.2f} GiB"
+
+
 class TorrentDownloader:
     """Roda o `aria2c` com RPC e espelha o progresso na task."""
 
@@ -104,27 +123,46 @@ class TorrentDownloader:
         self._speed_ts = 0.0
         self._total = 0
         self._files_done = False      # lista de arquivos já pedida 1×
+        self._space_ok = False        # espaço conferido p/ este gid
 
     # ------------------------------------------------------------------ RPC
     def _rpc(self, method: str, params: Optional[list] = None,
              timeout: float = 5.0) -> Any:
-        """Chama o aria2 (JSON-RPC sobre HTTP) com o token da sessão."""
-        payload = json.dumps({
-            "jsonrpc": "2.0", "id": "minidm",
-            "method": method,
-            "params": [f"token:{self._token}"] + list(params or []),
-        }).encode("utf-8")
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{self._port}/jsonrpc", data=payload,
-            headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read() or b"{}")
-        if "error" in data and data["error"] is not None:
-            err = data["error"]
-            msg = (err.get("message") if isinstance(err, dict) else str(err)) \
-                or "erro desconhecido"
-            raise DownloadError(f"aria2: {msg}")
-        return data.get("result")
+        """Chama o aria2 (JSON-RPC sobre HTTP) com o token da sessão.
+
+        Leituras repetem em timeout/conexão perdida: o aria2 fica mudo
+        enquanto grava um pacote grande (ou tenta gravar em disco cheio)
+        e uma tarefa de 112 GiB não pode morrer por um engasgo de 15 s.
+        """
+        attempts = RPC_TRIES if method in _RPC_RETRY else 1
+        last: Optional[Exception] = None
+        for tentativa in range(attempts):
+            payload = json.dumps({
+                "jsonrpc": "2.0", "id": "minidm",
+                "method": method,
+                "params": [f"token:{self._token}"] + list(params or []),
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{self._port}/jsonrpc", data=payload,
+                headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = json.loads(resp.read() or b"{}")
+            except (OSError, ValueError) as e:
+                last = e
+                if tentativa + 1 < attempts and not self.stop.is_set():
+                    time.sleep(RPC_RETRY_DELAY)
+                    continue
+                break
+            if "error" in data and data["error"] is not None:
+                err = data["error"]
+                msg = (err.get("message") if isinstance(err, dict)
+                       else str(err)) or "erro desconhecido"
+                raise DownloadError(f"aria2: {msg}")
+            return data.get("result")
+        raise DownloadError(
+            f"aria2 não respondeu ({last}) — o download pode ser "
+            "retomado quando ele voltar")
 
     def _boot(self) -> None:
         """Sobe o aria2c só com RPC local e espera o socket responder."""
@@ -242,6 +280,26 @@ class TorrentDownloader:
         return 0.0
 
     # --------------------------------------------------------------- watch
+    def _require_space(self, need: int, dest: str) -> None:
+        """Falha ANTES de o aria2 encher o disco.
+
+        Sem esta checagem o aria2 tenta estender uma ISO de 112 GiB com
+        66 GiB livres: o RPC fica mudo tentando gravar e a tarefa morria
+        como "torrent falhou: timed out" (bug real). `need` = bytes que
+        ainda faltam (total - já baixado).
+        """
+        try:
+            free = shutil.disk_usage(dest).free
+        except OSError:
+            return          # não deu p/ medir: não bloqueia o download
+        if need + SPACE_MARGIN > free:
+            falta = need + SPACE_MARGIN - free
+            raise DownloadError(
+                f"espaço insuficiente: o torrent precisa de {_gib(need)} "
+                f"e só há {_gib(free)} livres em {dest} (faltam "
+                f"{_gib(falta)}). Libere espaço ou escolha outra pasta "
+                "de destino")
+
     def _load_files(self) -> list:
         """Lista de arquivos do torrent (`aria2.getFiles`), uma única vez.
 
@@ -250,7 +308,7 @@ class TorrentDownloader:
         um. Falha aqui é opcional: não pode derrubar o download.
         """
         try:
-            raw = self._rpc("aria2.getFiles", [self._gid]) or []
+            raw = self._rpc("aria2.getFiles", [self._gid], timeout=10.0) or []
         except Exception:
             return []
         dest = os.path.abspath(self.task.dest_dir or ".")
@@ -272,6 +330,7 @@ class TorrentDownloader:
     def _watch(self) -> None:
         """Polling do tellStatus: espelha bytes/total/velocidade na task."""
         t = self.task
+        dest = os.path.abspath(t.dest_dir or ".")
         last_save = 0.0
         meta_since: Optional[float] = None   # 1º poll sem totalLength
         while True:
@@ -280,7 +339,10 @@ class TorrentDownloader:
                 t.state = TaskState.PAUSED
                 t.save_meta()
                 raise DownloadError("interrompido (progresso salvo)")
-            st = self._rpc("aria2.tellStatus", [self._gid])
+            # timeout maior que o padrão: gravar pacotes grandes (ou
+            # disco cheio) deixa o aria2 mudo por ~15 s — o `_rpc` ainda
+            # repete, então a tarefa não morre num engasgo passageiro
+            st = self._rpc("aria2.tellStatus", [self._gid], timeout=10.0)
             # magnet: o aria2 baixa o METADADO num gid próprio e, quando
             # ele conclui, aponta o torrent real em `followedBy`. Sem
             # seguir esse gid a task "concluía" no fim do metadado
@@ -295,6 +357,7 @@ class TorrentDownloader:
                 # recarrega a lista de arquivos e zera total/stream/nota
                 self._files_done = False
                 self._total = 0
+                self._space_ok = False
                 t.total_size = 0
                 t.stream = {}
                 meta_since = None
@@ -318,6 +381,9 @@ class TorrentDownloader:
             # perdia files/warn/note gravados na varredura anterior)
             st_dict = dict(t.stream) if isinstance(t.stream, dict) else {}
             if total:
+                if not self._space_ok:
+                    self._space_ok = True
+                    self._require_space(max(0, total - done), dest)
                 self._total = total
                 t.total_size = total
                 st_dict.update({"bytes_done": done,
@@ -370,7 +436,7 @@ class TorrentDownloader:
         """Conclui a task com o arquivo real entregue pelo aria2."""
         t = self.task
         st = self._rpc("aria2.tellStatus",
-                       [self._gid, ["files", "completedLength"]])
+                       [self._gid, ["files", "completedLength"]], timeout=10.0)
         # torrent multi-file: o MAIOR arquivo vira o nome exibido/publicado
         # (o resto fica ao lado, na mesma pasta que o aria2 usou)
         dest = os.path.abspath(t.dest_dir or ".")

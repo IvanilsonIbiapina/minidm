@@ -410,7 +410,9 @@ class TestRunner(unittest.TestCase):
              "totalLength": str(total_real), "downloadSpeed": "0",
              "bittorrent": {"info": {"name": nome}}},
         ], files=files)
-        out = dl.run()
+        with mock.patch("minidm.torrent.shutil.disk_usage",
+                        return_value=mock.Mock(free=200 * 2 ** 30)):
+            out = dl.run()
         self.assertEqual(out.state, TaskState.DONE)
         # seguiu o gid real em vez de parar no metadado
         self.assertEqual(dl._gid, "gid-2")
@@ -547,6 +549,91 @@ class TestRunner(unittest.TestCase):
         self.assertIn("firewall", msg)              # ação sugerida
         self.assertEqual(dl.task.state, TaskState.ERROR)
         self.assertIn("metadados", dl.task.error)
+
+
+    def test_espaco_insuficiente_vira_erro_acionavel(self):
+        """Bug real do RDR2 (112,79 GiB): sem espaço o aria2 tenta
+        estender a ISO, trava o RPC e a tarefa morria como 'timed out'.
+        Agora o espaço é conferido ANTES, com números e ação sugerida."""
+        dl = _spawn(FakeAria, self.tmp, seq=[
+            {"status": "active", "completedLength": "0",
+             "totalLength": str(112 * 2 ** 30), "downloadSpeed": "0",
+             "bittorrent": {"info": {"name": "Jogo"}}},
+        ])
+        dl._gid = "gid-1"
+        with mock.patch("minidm.torrent.shutil.disk_usage",
+                        return_value=mock.Mock(free=66 * 2 ** 30)):
+            with self.assertRaises(DownloadError) as ctx:
+                dl.run()
+        msg = str(ctx.exception)
+        self.assertIn("espaço insuficiente", msg)
+        self.assertIn("112.00 GiB", msg)
+        self.assertIn("66.00 GiB", msg)
+        self.assertIn("outra pasta", msg)
+        self.assertEqual(dl.task.state, TaskState.ERROR)
+        self.assertIn("espaço", dl.task.error)
+
+    def test_espaco_suficiente_nao_bloqueia(self):
+        dl = _spawn(FakeAria, self.tmp, seq=[
+            {"status": "complete", "completedLength": "100",
+             "totalLength": "100", "downloadSpeed": "0"},
+        ])
+        dl._gid = "gid-1"
+        with mock.patch("minidm.torrent.shutil.disk_usage",
+                        return_value=mock.Mock(free=10 * 2 ** 30)):
+            dl._watch()
+        self.assertEqual(dl.task.stream["bytes_done"], 100)
+
+    def test_rpc_repete_timeout_em_leituras(self):
+        """tellStatus/getFiles podem ficar mudos ~15 s enquanto o aria2
+        grava um pacote grande: repete em vez de matar a tarefa."""
+        task = Task(url="magnet:?xt=urn:btih:" + "a" * 40,
+                    dest_dir=self.tmp, filename="x")
+        dl = TorrentDownloader(task)
+        dl._port = 12345
+        chamadas = []
+
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b'{"result": ["ok"]}'
+
+        def fake(req, timeout=None):
+            chamadas.append(timeout)
+            if len(chamadas) < 3:
+                raise TimeoutError("timed out")
+            return _Resp()
+
+        with mock.patch("minidm.torrent.urllib.request.urlopen",
+                        side_effect=fake):
+            with mock.patch("minidm.torrent.time.sleep"):
+                out = dl._rpc("aria2.tellStatus", ["gid"])
+        self.assertEqual(out, ["ok"])
+        self.assertEqual(len(chamadas), 3)
+
+    def test_rpc_nao_repete_timeout_no_add_uri(self):
+        """addUri NÃO repete: repetir poderia duplicar o download."""
+        task = Task(url="magnet:?xt=urn:btih:" + "a" * 40,
+                    dest_dir=self.tmp, filename="x")
+        dl = TorrentDownloader(task)
+        dl._port = 12345
+        chamadas = []
+
+        def fake(req, timeout=None):
+            chamadas.append(1)
+            raise TimeoutError("timed out")
+
+        with mock.patch("minidm.torrent.urllib.request.urlopen",
+                        side_effect=fake):
+            with self.assertRaises(DownloadError) as ctx:
+                dl._rpc("aria2.addUri", [["magnet:?xt=urn:btih:abc"]])
+        self.assertEqual(len(chamadas), 1)
+        self.assertIn("não respondeu", str(ctx.exception))
 
 
 class TestMetodosRpcReais(unittest.TestCase):
