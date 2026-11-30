@@ -66,6 +66,8 @@ EXT_TO_CATEGORY = {
     "xz": "Comprimidos", "tgz": "Comprimidos", "iso": "Comprimidos",
     "cab": "Comprimidos", "z": "Comprimidos", "lz": "Comprimidos",
     "lzma": "Comprimidos",
+    # Torrents (arquivo .torrent baixado; magnet vai por classify_url)
+    "torrent": "Torrents",
 }
 
 
@@ -87,7 +89,10 @@ def classify_filename(filename: str) -> str:
 
 
 def classify_url(url: str) -> str:
-    """Classifica pela extensão do *path* do URL (ignora query string)."""
+    """Classifica pela URL: magnet/.torrent -> Torrents; senão extensão."""
+    u = (url or "").strip().lower()
+    if u.startswith("magnet:") or u.split("?")[0].endswith(".torrent"):
+        return "Torrents"
     from urllib.parse import urlparse
 
     path = urlparse(url or "").path
@@ -99,11 +104,14 @@ def effective_category(task) -> str:
 
     Tarefas antigas (criadas antes do campo `category`) e as vindas da
     CLI/API/extensão sem categoria ficam "" — aqui deduzimos pela extensão
-    p/ a sidebar agrupar corretamente, sem reescrever a fila.
+    p/ a sidebar agrupar corretamente, sem reescrever a fila. Torrents
+    (magnet/multi-arquivo, nome provisório sem extensão) vão p/ Torrents.
     """
     cat = (getattr(task, "category", "") or "").strip()
     if cat:
         return cat
+    if (getattr(task, "kind", "") or "") == "torrent":
+        return "Torrents"
     return classify_filename(getattr(task, "filename", ""))
 
 
@@ -119,6 +127,7 @@ def default_categories() -> list[Category]:
     """Conjunto completo estilo IDM; Vídeos é a padrão."""
     return [
         Category("Vídeos", "Vídeos", "Vídeo", default=True),
+        Category("Torrents", "Torrents", "Padrão"),
         Category("Músicas", "Músicas", "Música"),
         Category("Programas", "Programas", "Padrão"),
         Category("Documentos", "Documentos", "Padrão"),

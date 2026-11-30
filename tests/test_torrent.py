@@ -703,6 +703,7 @@ class TestApiAddTorrent(unittest.TestCase):
 
         cls.tmp = tempfile.mkdtemp(prefix="minidm-torrent-api-")
         cfg = AppConfig(data_dir=cls.tmp)
+        cfg.download_base = cls.tmp      # categorias dentro do tmp do teste
         store = TaskStore(cls.tmp)
         cls.api = ThreadingHTTPServer(
             ("127.0.0.1", 0),
@@ -745,9 +746,13 @@ class TestApiAddTorrent(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual(data["kind"], "torrent")
         self.assertTrue(data["filename"].startswith("torrent-"))
+        # magnet sem categoria cai na pasta Torrents (não em Vídeos)
+        self.assertEqual(os.path.basename(os.path.normpath(data["dir"])),
+                         "Torrents")
         row = [t for t in self._get("/status")["tasks"]
                if t["id"] == data["id"]]
         self.assertEqual(row[0]["kind"], "torrent")
+        self.assertEqual(row[0]["effective_category"], "Torrents")
 
     def test_ftp_com_extensao_torrent_nao_passa(self):
         # ftp .torrent: fora do conjunto aceito (http/https/magnet)

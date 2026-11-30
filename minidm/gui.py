@@ -978,7 +978,8 @@ class MinidmApp(_Root):
         if not urls:
             self._status("Nenhuma URL válida no item soltado/colado.")
             return
-        from minidm.categories import classify_url
+        from minidm.categories import (category_folder, classify_url,
+                                       ensure_folder, get_category)
         from minidm.torrent import is_torrent_url, torrent_name
 
         added = 0
@@ -991,7 +992,13 @@ class MinidmApp(_Root):
                 task = Task(url=u, dest_dir=self._last_dir, filename=fname)
                 if torrent:
                     task.kind = "torrent"     # aria2 externo
-                task.category = classify_url(u)
+                    # pasta dedicada a magnets/.torrent (não a última usada)
+                    task.category = "Torrents"
+                    task.dest_dir = ensure_folder(
+                        category_folder(get_category("Torrents"),
+                                        self.config_app))
+                else:
+                    task.category = classify_url(u)
                 auto_delegate(task)
                 self.store.add(task)
                 added += 1
@@ -1493,6 +1500,7 @@ class AddDialog(tk.Toplevel):
         self._cfg_base = resolve_base(AppConfig.load())
         self._cats = default_categories()
         self.var_cat = tk.StringVar(value=self._cats[0].name)   # Vídeos
+        self._cat_manual = False    # usuário escolheu categoria/pasta
         default_dir = ensure_folder(
             category_folder(self._cats[0], _CfgForDialog(self._cfg_base)))
         self.var_dir = tk.StringVar(value=default_dir)
@@ -1557,14 +1565,33 @@ class AddDialog(tk.Toplevel):
         body.columnconfigure(1, weight=1)
         self.bind("<Return>", lambda e: self._ok())
         self.bind("<Escape>", lambda e: self.destroy())
+        # magnet/.torrent detectado na URL -> categoria Torrents sozinha
+        self.var_url.trace_add("write", self._on_url)
+
+    def _on_url(self, *_args):
+        """URL de torrent seleciona a categoria Torrents (se o usuário
+        ainda não escolheu outra)."""
+        if self._cat_manual:
+            return
+        from minidm.torrent import is_torrent_url
+
+        if is_torrent_url(self.var_url.get()) \
+                and self.var_cat.get() != "Torrents":
+            self.var_cat.set("Torrents")
+            self._apply_category()
 
     def _pick_dir(self):
         d = filedialog.askdirectory(parent=self, initialdir=self.var_dir.get())
         if d:
+            self._cat_manual = True      # pasta escolhida à mão
             self.var_dir.set(d)
 
     def _on_category(self, _event=None):
         """Trocar a categoria move a pasta de destino (estilo IDM)."""
+        self._cat_manual = True
+        self._apply_category()
+
+    def _apply_category(self):
         from minidm.categories import category_folder, ensure_folder, \
             get_category
 

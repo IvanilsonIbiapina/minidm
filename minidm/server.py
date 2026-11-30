@@ -842,25 +842,25 @@ def make_handler(app: App):
                                      "aria2`) ou defina MINIDM_ARIA2"}, 400)
                 return
 
-            dest_dir = payload.get("dir") or app.store.data_dir
-            category = payload.get("category", "")
-            if category:
-                from minidm.categories import (category_folder,
-                                               ensure_folder, get_category)
+            dest_dir = payload.get("dir") or ""
+            # magnet/.torrent sem categoria explícita vai p/ Torrents
+            # (a pasta dedicada, em vez do destino interno/Vídeos)
+            category = payload.get("category", "") or "Torrents"
+            from minidm.categories import (category_folder, ensure_folder,
+                                           get_category)
 
-                cat = get_category(category)
-                if not cat:
-                    self._json({"error": f"categoria desconhecida: "
-                                         f"{category}"}, 400)
-                    return
-                if not payload.get("dir"):
-                    dest_dir = ensure_folder(category_folder(cat,
-                                                             app.config))
+            cat = get_category(category)
+            if not cat:
+                self._json({"error": f"categoria desconhecida: "
+                                     f"{category}"}, 400)
+                return
+            if not payload.get("dir"):
+                dest_dir = ensure_folder(category_folder(cat, app.config))
             filename = payload.get("filename") or torrent_name(url)
             task = Task(
                 url=url, dest_dir=dest_dir, filename=filename,
                 state=TaskState.QUEUED, kind="torrent",
-                category=category or _classify(url, filename),
+                category=category,
                 page_title=payload.get("page_title", ""),
             )
             app.store.add(task)

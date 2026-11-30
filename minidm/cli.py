@@ -62,8 +62,8 @@ def cmd_add(args) -> int:
         cat = get_category(category)
         if not cat:
             print(f"categoria desconhecida: {category} "
-                  "(use: Vídeos, Músicas, Programas, Documentos, "
-                  "Imagens, Comprimidos)")
+                  "(use: Vídeos, Torrents, Músicas, Programas, "
+                  "Documentos, Imagens, Comprimidos)")
             return 2
         if not args.dir:
             dest_dir = ensure_folder(category_folder(cat, cfg))
@@ -108,10 +108,20 @@ def cmd_add(args) -> int:
             # magnet não tem nome no URL: infohash curto até o aria2
             # entregar o nome real dos metadados
             fname = torrent_name(url)
-        task = Task(url=url, dest_dir=dest_dir,
+        # magnet/.torrent sem categoria explícita vai p/ a pasta Torrents
+        # (mesma ideia das categorias do IDM: não misturar com Vídeos)
+        u_category, u_dest = category, dest_dir
+        if not u_category and not args.dir and kind == "torrent":
+            from minidm.categories import (category_folder, ensure_folder,
+                                           get_category)
+
+            u_category = "Torrents"
+            u_dest = ensure_folder(
+                category_folder(get_category(u_category), cfg))
+        task = Task(url=url, dest_dir=u_dest,
                     filename=fname, state=TaskState.QUEUED,
                     kind=kind, referer=args.referer or "",
-                    category=category,
+                    category=u_category,
                     section=getattr(args, "section", "") or "",
                     mirrors=list(args.mirror or []),
                     proxy=args.proxy or "",

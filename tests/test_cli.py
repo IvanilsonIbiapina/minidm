@@ -12,6 +12,9 @@ Rodar:  python -m unittest discover -s tests -p "test_cli.py" -v
 from __future__ import annotations
 
 import io
+import os
+import shutil
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -48,6 +51,37 @@ class TestSemArgs(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 cli.main(["list"])
         g.assert_not_called()
+
+
+class TestCategoriaTorrents(unittest.TestCase):
+    """Magnet/.torrent sem --category cai na pasta Torrents (como o IDM
+    separa Vídeos/Músicas: torrents têm pasta própria)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="minidm-cli-tor-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        from minidm.config import AppConfig
+
+        cfg = AppConfig(data_dir=self.tmp)
+        cfg.download_base = self.tmp      # categorias dentro do tmp
+        self.enterContext(mock.patch.object(cli, "_cfg", return_value=cfg))
+
+    def test_magnet_vai_pra_pasta_torrents(self):
+        from minidm.store import TaskStore
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = cli.main(["add", "magnet:?xt=urn:btih:" + "d" * 40])
+        self.assertEqual(code, 0)
+        tasks = TaskStore(self.tmp).all()
+        self.assertEqual(len(tasks), 1)
+        t = tasks[0]
+        self.assertEqual(t.kind, "torrent")
+        self.assertEqual(t.category, "Torrents")
+        dest = os.path.normpath(t.dest_dir)
+        self.assertEqual(os.path.basename(dest), "Torrents")
+        self.assertEqual(os.path.dirname(dest), os.path.normpath(self.tmp))
+        self.assertTrue(os.path.isdir(dest))
 
 
 if __name__ == "__main__":

@@ -21,11 +21,14 @@ class TestCategories(unittest.TestCase):
     def test_conjunto_completo_e_default(self):
         cats = default_categories()
         names = [c.name for c in cats]
-        self.assertEqual(names, ["Vídeos", "Músicas", "Programas",
+        self.assertEqual(names, ["Vídeos", "Torrents", "Músicas", "Programas",
                                  "Documentos", "Imagens", "Comprimidos"])
         # Vídeos é a pré-definida
         self.assertEqual(default_category().name, "Vídeos")
         self.assertTrue(default_category().default)
+        # pasta própria p/ magnets/.torrent (pedido do usuário)
+        self.assertEqual(get_category("Torrents").folder, "Torrents")
+        self.assertEqual(get_category("torrents").profile, "Padrão")
 
     def test_get_category_case_insensitive(self):
         self.assertIsNotNone(get_category("videos"))
@@ -91,6 +94,16 @@ class TestClassifier(unittest.TestCase):
         self.assertEqual(classify_url("https://cdn/path/musica.m4a"),
                          "Músicas")
 
+    def test_classify_url_torrents(self):
+        """Magnet e .torrent têm categoria própria (pasta Torrents)."""
+        self.assertEqual(classify_url("magnet:?xt=urn:btih:" + "a" * 40),
+                         "Torrents")
+        self.assertEqual(classify_url("https://ex.com/jogo.torrent"),
+                         "Torrents")
+        self.assertEqual(classify_url("https://ex.com/jogo.torrent?x=1"),
+                         "Torrents")
+        self.assertEqual(classify_filename("jogo.torrent"), "Torrents")
+
     def test_effective_categoria_prefere_explicita(self):
         class T:
             filename = "x.bin"
@@ -109,6 +122,20 @@ class TestClassifier(unittest.TestCase):
             filename = "weird"
             category = ""
         self.assertEqual(effective_category(T()), "")
+
+    def test_effective_torrent_vai_pra_torrents(self):
+        # magnet: nome provisório torrent-<hash> sem extensão
+        class T:
+            filename = "torrent-abcd1234"
+            category = ""
+            kind = "torrent"
+        self.assertEqual(effective_category(T()), "Torrents")
+        # categoria explícita continua mandando
+        class T2:
+            filename = "torrent-abcd1234"
+            category = "Programas"
+            kind = "torrent"
+        self.assertEqual(effective_category(T2()), "Programas")
 
 
 if __name__ == "__main__":
