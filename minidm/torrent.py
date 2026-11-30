@@ -281,6 +281,24 @@ class TorrentDownloader:
                 t.save_meta()
                 raise DownloadError("interrompido (progresso salvo)")
             st = self._rpc("aria2.tellStatus", [self._gid])
+            # magnet: o aria2 baixa o METADADO num gid próprio e, quando
+            # ele conclui, aponta o torrent real em `followedBy`. Sem
+            # seguir esse gid a task "concluía" no fim do metadado
+            # (bug real: DONE com 145.011 B, nome provisório e nenhum
+            # arquivo — o torrent de 112,79 GiB nunca começava).
+            seguidos = st.get("followedBy")
+            novo_gid = (str(seguidos[0])
+                        if isinstance(seguidos, list) and seguidos else "")
+            if novo_gid and novo_gid != self._gid:
+                self._gid = novo_gid
+                # tudo que foi medido no metadado não vale para o torrent:
+                # recarrega a lista de arquivos e zera total/stream/nota
+                self._files_done = False
+                self._total = 0
+                t.total_size = 0
+                t.stream = {}
+                meta_since = None
+                continue
             status = str(st.get("status") or "")
             done = int(st.get("completedLength") or 0)
             total = int(st.get("totalLength") or 0)

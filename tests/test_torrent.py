@@ -381,6 +381,48 @@ class TestRunner(unittest.TestCase):
         self.assertEqual(dl.rpc_params.count(
             ("aria2.getFiles", ["gid-1"])), 1)
 
+    def test_magnet_segue_o_followedby_e_conclui_o_torrent_real(self):
+        """Magnet: o aria2 baixa o metadado num gid e conclui apontando
+        o torrent real em `followedBy`. O watch precisa TROCAR para esse
+        gid — antes a task virava DONE com os 141 KiB do metadado, nome
+        provisório e nenhum arquivo (bug real do RDR2: 112,79 GiB)."""
+        nome = "Red.Dead.Redemption.2.Build.1436.28"
+        arquivos = [("emp-rdr2.build.1436.28.iso", 200),
+                    ("EMPRESS.nfo", 10),
+                    ("Empress Theme #1.mp3", 30)]
+        files = []
+        for rel, tam in arquivos:
+            p = os.path.join(self.tmp, nome, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as fh:
+                fh.write(b"x" * tam)
+            files.append({"path": p})
+        total_real = 121107342873
+        dl = _spawn(FakeAria, self.tmp, seq=[
+            # 1º gid: só o METADADO (141 KiB) — conclui apontando o real
+            {"status": "complete", "completedLength": "145011",
+             "totalLength": "145011", "downloadSpeed": "0",
+             "followedBy": ["gid-2"]},
+            {"status": "active", "completedLength": "100",
+             "totalLength": str(total_real), "downloadSpeed": "10",
+             "bittorrent": {"info": {"name": nome}}},
+            {"status": "complete", "completedLength": str(total_real),
+             "totalLength": str(total_real), "downloadSpeed": "0",
+             "bittorrent": {"info": {"name": nome}}},
+        ], files=files)
+        out = dl.run()
+        self.assertEqual(out.state, TaskState.DONE)
+        # seguiu o gid real em vez de parar no metadado
+        self.assertEqual(dl._gid, "gid-2")
+        self.assertIn(("aria2.tellStatus", ["gid-1"]), dl.rpc_params)
+        self.assertIn(("aria2.tellStatus", ["gid-2"]), dl.rpc_params)
+        # nome e tamanho do TORRENTE, não do metadado
+        self.assertEqual(out.filename,
+                         os.path.join(nome, "emp-rdr2.build.1436.28.iso"))
+        self.assertEqual(out.total_size, total_real)
+        self.assertEqual(len(out.stream.get("files") or []), 3)
+        self.assertNotIn("note", out.stream)
+
     def test_aviso_quando_dn_difere_do_nome_real(self):
         """`dn=` é só sugestão de exibição: se o link promete um nome
         que o torrent não entrega, o stream leva o aviso (a UI mostra)."""
