@@ -3,6 +3,9 @@ __pycache__/
 .smoke/
 docs
 
+# intermediários do PyInstaller (o exe final fica em dist/)
+build/minidm/
+
 # Android (Gradle/Chaquopy)
 android/.gradle/
 android/build/

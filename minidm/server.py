@@ -79,8 +79,8 @@ def webui_dir() -> str:
     """Diretório do `webui/` em cada modo de execução.
 
     * dev: raiz do repositório (`minidm/server.py` -> `../webui`);
-    * bundle PyInstaller (onedir): `sys._MEIPASS` = `_internal/` (o `webui`
-      vai para lá como `datas` na spec);
+    * executável PyInstaller (onefile): `sys._MEIPASS` = pasta temporária
+      de extração (o `webui` vai para lá como `datas` na spec);
     * APK Chaquopy: raiz do sistema de arquivos Python (o Gradle copia
       `minidm/` e `webui/` para o mesmo diretório).
     """

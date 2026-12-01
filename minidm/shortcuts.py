@@ -54,11 +54,11 @@ def _backend() -> str:
 
 # --------------------------------------------------------------- alvos
 def _readme() -> Optional[str]:
-    """Caminho do ``LEIA-ME.txt`` ao lado do bundle, ou None.
+    """Caminho do ``LEIA-ME.txt`` ao lado do executável, ou None.
 
-    No zip ele fica na raiz (``<raiz>/LEIA-ME.txt``) enquanto os exes
-    estão em ``<raiz>/minidm/`` e ``<raiz>/minidm-gui/`` — por isso o
-    ``..``. Em desenvolvimento ele existe só em ``packaging/``.
+    No pacote ele fica na mesma pasta do exe (``<raiz>/LEIA-ME.txt``) —
+    o ``..`` cobre o layout antigo em subpastas. Em desenvolvimento ele
+    existe só em ``packaging/``.
     """
     exedir = os.path.dirname(os.path.abspath(sys.executable))
     candidatos = [

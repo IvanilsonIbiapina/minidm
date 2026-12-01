@@ -3,8 +3,8 @@
 
 Item 3 do ROADMAP: o zip `minidm-portable-win64.zip` traz um
 `portable.flag` na raiz e o minidm inteiro passa a morar em `./data`
-ao lado dele (em vez de `~/.minidm`). Aqui provamos a detecção (sobe a
-árvore do exe, os dois exes acham o mesmo flag, limite de níveis),
+ao lado dele (em vez de `~/.minidm`). Aqui provamos a detecção (exe e
+flag na mesma pasta, subpasta legada ainda aceita, limite de níveis),
 a precedência (`--data-dir` explícito vence) e a coerência CLI/GUI/
 daemon (config, `config show` e TaskStore no mesmo ponto).
 
@@ -50,21 +50,15 @@ def _sem_flag_ancestral():
 
 
 class _Arvore(unittest.TestCase):
-    """Árvore de bundle em temp: `<raiz>/portable.flag` + exes em subpastas."""
+    """Pacote onefile em temp: `<raiz>/portable.flag` + `<raiz>/minidm.exe`."""
 
     def setUp(self):
         self.raiz = tempfile.mkdtemp(prefix="minidm-portable-")
         self.addCleanup(shutil.rmtree, self.raiz, True)
-        # layout real do zip onedir: raiz (flag + LEIA-ME) / minidm-gui/ / minidm/
-        self.gui_dir = os.path.join(self.raiz, "minidm-gui")
-        self.cli_dir = os.path.join(self.raiz, "minidm")
-        os.makedirs(self.gui_dir)
-        os.makedirs(self.cli_dir)
-        self.gui_exe = os.path.join(self.gui_dir, "minidm-gui.exe")
-        self.cli_exe = os.path.join(self.cli_dir, "minidm.exe")
-        for e in (self.gui_exe, self.cli_exe):
-            with open(e, "w", encoding="utf-8") as fh:
-                fh.write("exe falso p/ teste")
+        # layout do pacote onefile: exe + flag + LEIA-ME na MESMA pasta
+        self.exe = os.path.join(self.raiz, "minidm.exe")
+        with open(self.exe, "w", encoding="utf-8") as fh:
+            fh.write("exe falso p/ teste")
 
     def marca_flag(self):
         with open(os.path.join(self.raiz, portable.FLAG), "w",
@@ -80,27 +74,33 @@ class _Arvore(unittest.TestCase):
 
 
 class TestRoot(_Arvore):
-    """`root()` — detecção do flag subindo a árvore do executável."""
+    """`root()` — detecção do flag a partir do diretório do executável."""
 
-    def test_dois_exes_acham_o_mesmo_flag(self):
-        # os DOIS binários do zip (minidm-gui/ e minidm/) dividem a fila
+    def test_exe_ao_lado_do_flag(self):
+        # pacote onefile: exe, flag e LEIA-ME na mesma pasta
         self.marca_flag()
-        self.assertEqual(os.path.normcase(portable.root(self.gui_dir)),
+        self.assertEqual(os.path.normcase(portable.root(self.raiz)),
                          os.path.normcase(self.raiz))
-        self.assertEqual(os.path.normcase(portable.root(self.cli_dir)),
+
+    def test_subpasta_legada_ainda_acha(self):
+        # zips antigos (onedir) tinham o exe em subpastas — continua aceito
+        sub = os.path.join(self.raiz, "minidm")
+        os.makedirs(sub)
+        self.marca_flag()
+        self.assertEqual(os.path.normcase(portable.root(sub)),
                          os.path.normcase(self.raiz))
 
     def test_flag_no_diretorio_do_exe(self):
         # flag junto do exe (uso avulso): nível 0, sem subir
-        with open(os.path.join(self.cli_dir, portable.FLAG), "w",
+        with open(os.path.join(self.raiz, portable.FLAG), "w",
                   encoding="utf-8") as fh:
             fh.write("")
-        self.assertEqual(os.path.normcase(portable.root(self.cli_dir)),
-                         os.path.normcase(self.cli_dir))
+        self.assertEqual(os.path.normcase(portable.root(self.raiz)),
+                         os.path.normcase(self.raiz))
 
     def test_sem_flag_devolve_none(self):
         with _sem_flag_ancestral():
-            self.assertIsNone(portable.root(self.gui_dir))
+            self.assertIsNone(portable.root(self.raiz))
 
     def test_limite_de_tres_niveis(self):
         # exe 3 níveis abaixo da raiz: z → y → x (3 checagens)
@@ -135,14 +135,14 @@ class TestDataDir(_Arvore):
 
     def test_com_flag_e_flag_data(self):
         self.marca_flag()
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         esperado = os.path.join(self.raiz, "data")
         self.assertEqual(os.path.normcase(portable.data_dir()),
                          os.path.normcase(esperado))
         self.assertTrue(portable.enabled())
 
     def test_sem_flag_devolve_none_e_desligado(self):
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         with _sem_flag_ancestral():
             self.assertIsNone(portable.data_dir())
             self.assertFalse(portable.enabled())
@@ -153,7 +153,7 @@ class TestConfig(_Arvore):
 
     def test_load_sem_arg_usa_a_pasta_portable(self):
         self.marca_flag()
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         # a config.json do portable é LIDA de lá (não de ~/.minidm)
         os.makedirs(os.path.join(self.raiz, "data"))
         with open(os.path.join(self.raiz, "data", "config.json"), "w",
@@ -166,7 +166,7 @@ class TestConfig(_Arvore):
 
     def test_data_dir_explicito_vence_do_flag(self):
         self.marca_flag()
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         outro = tempfile.mkdtemp(prefix="minidm-outro-")
         self.addCleanup(shutil.rmtree, outro, True)
         cfg = AppConfig.load(outro)
@@ -174,7 +174,7 @@ class TestConfig(_Arvore):
                          os.path.normcase(outro))
 
     def test_sem_flag_o_padrao_continua(self):
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         with _sem_flag_ancestral():
             self.assertEqual(os.path.normcase(default_data_dir()),
                              os.path.normcase(DEFAULT_DATA_DIR))
@@ -187,7 +187,7 @@ class TestStore(_Arvore):
         from minidm.store import TaskStore
 
         self.marca_flag()
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         store = TaskStore()                       # sem argumento
         esperado = os.path.join(self.raiz, "data", "tasks.json")
         self.assertEqual(os.path.normcase(store.path),
@@ -198,7 +198,7 @@ class TestStore(_Arvore):
         from minidm.store import TaskStore
 
         self.marca_flag()
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         outro = tempfile.mkdtemp(prefix="minidm-fila-")
         self.addCleanup(shutil.rmtree, outro, True)
         store = TaskStore(outro)
@@ -219,7 +219,7 @@ class TestCli(_Arvore):
 
     def test_config_show_marca_portable(self):
         self.marca_flag()
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         code, out, _ = self._run(["config", "show"])
         self.assertEqual(code, 0)
         primeira = out.splitlines()[0]
@@ -228,7 +228,7 @@ class TestCli(_Arvore):
         self.assertIn("[portable: portable.flag]", primeira)
 
     def test_config_show_sem_flag_sem_marca(self):
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         with _sem_flag_ancestral():
             code, out, _ = self._run(["config", "show"])
         self.assertEqual(code, 0)
@@ -239,7 +239,7 @@ class TestCli(_Arvore):
         # flag presente, mas --data-dir mandou em outra pasta:
         # a marca só aparece se a config MOROU na pasta portable
         self.marca_flag()
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         outro = tempfile.mkdtemp(prefix="minidm-cli-")
         self.addCleanup(shutil.rmtree, outro, True)
         code, out, _ = self._run(["config", "show", "--data-dir", outro])
@@ -249,7 +249,7 @@ class TestCli(_Arvore):
 
     def test_config_set_grava_na_pasta_portable(self):
         self.marca_flag()
-        self.patch_exe(self.gui_exe)
+        self.patch_exe(self.exe)
         code, out, err = self._run(["config", "set", "max_concurrent", "7"])
         self.assertEqual(code, 0, err)
         cfg_json = os.path.join(self.raiz, "data", "config.json")

@@ -497,7 +497,7 @@ O que dá pra fazer na janela:
 | Ação | Como |
 |---|---|
 | Adicionar download | botão **+ Adicionar URL** (ou `Ctrl+N`) — URL, categoria (define a pasta), mirrors, SHA-256, segmentos |
-| **Barra lateral de categorias** | clicar numa categoria (Todas, Vídeos, Músicas…) filtra a fila e mostra a contagem — como o IDM |
+| **Barra lateral de categorias** | clicar numa categoria (Todas, Vídeos, Torrents, Músicas…) filtra a fila e mostra a contagem — como o IDM |
 | Iniciar / Pausar / Remover | botões da barra (ou `Delete`) — pausar salva o progresso; os que exigem seleção ficam desligados sem seleção |
 | **Ordenar por coluna** | clique no cabeçalho (ID, arquivo, estado, %, velocidade, ETA…) — 1º clique sobe, 2º desce, 3º volta à ordem da fila |
 | Ver **tempo restante** | coluna **ETA** por tarefa (velocidade medida, suavizada) + **`restante HH:MM:SS`** e barra agregada na barra de status |
@@ -547,8 +547,7 @@ Saída em `dist/`:
 
 | Arquivo | O que é |
 |---|---|
-| `minidm-gui[.exe]` | interface gráfica (sem console, ícone próprio — duplo clique) |
-| `minidm[.exe]` | CLI completa (terminal) |
+| `minidm[.exe]` | **executável único** — GUI (duplo clique / sem argumentos) e CLI completa (com subcomando) |
 
 A **CI no GitHub Actions** (`.github/workflows/build.yml`) roda os testes e
 compila nos três sistemas a cada push — baixe os artefatos da aba *Actions*
@@ -574,14 +573,19 @@ A CI roda testes + build nos três sistemas e cria uma **GitHub Release**
 | `minidm-linux-x86_64.tar.gz` | Linux x86_64 |
 | `minidm-macos-arm64.tar.gz` | macOS Apple Silicon |
 
-Cada pacote leva o **bundle completo** (`minidm/` + `minidm-gui/` — o
-`.exe` solto não roda sem o `_internal/` ao lado). Quem baixa extrai e
-roda, sem Python na máquina. Em push normal (sem tag) só roda
+Cada pacote leva **um executável único** (`minidm.exe` / `minidm`) +
+`LEIA-ME.txt` — sem pastas `_internal` nem `minidm-gui`. Quem baixa
+extrai e roda, sem Python na máquina. Em push normal (sem tag) só roda
 teste+build, sem release.
 
 Notas do empacotamento (`packaging/`):
 
-* **onedir** (não onefile): inicia mais rápido e antivírus reclama menos;
+* **onefile** (arquivo único, sem pasta `_internal`): o start extrai o
+  bundle para `%TEMP%/_MEIxxxx` e leva alguns segundos a mais; em troca
+  é um só arquivo para copiar/levar. `console=True` porque o CLI precisa
+  de stdout — ao abrir a GUI por duplo clique o console é escondido, mas
+  **não** quando o exe foi chamado de um cmd/PowerShell (console
+  compartilhado);
 * **yt-dlp EMBUTIDO no zip** (frente 3, Python puro — licença Unlicense/
   GPLv2, uso como biblioteca permitido; a CLI roda in-process quando não
   há binário externo) — links de página funcionam sem instalar nada;
@@ -814,7 +818,7 @@ build/
   windows.bat          build Windows (PyInstaller -> dist/)
   unix.sh              build Linux/macOS
 packaging/
-  minidm.spec          spec PyInstaller (GUI windowed + CLI console)
+  minidm.spec          spec PyInstaller (um executável: CLI + GUI)
   requirements.txt     dependências de runtime + build
   make_icon.py         gera minidm.ico/.png com PIL (sem asset)
   android/README.md    minidm no Android via Termux (GUI: ver backlog)
@@ -851,7 +855,7 @@ minidm/
   dashboard.py   TUI (rich)
   daemon.py      scheduler + clipboard + API
   browser_ext/   extensão MV3 (captura + Salvar como + perfil + API)
-tests/           704 testes (engine, stream, mídia, DRM, yt-dlp (CLI + runner + downloader in-process), integrações yt-dlp A–F, perfis/templates de nome (ponto no título × extensão), categorias, deps (incl. runtime JS e ffmpeg do APK + auto_delegate sem yt-dlp em magnet), fila multi-processo + reorder + gate de concorrência ao vivo, nome em paralelo (before_dl + resolve em segundo plano), mux, HLS ao vivo, FTP/SFTP, torrent (aria2 RPC + watchdog de metadados + params do addTorrent/magnet byte a byte + lista de arquivos e aviso dn≠info.name + seguimento do followedBy do magnet), spotify (metadados embed/oEmbed + match por duração + recusa DRM em todas as entradas), API (incl. /open + /browse + /task + /config atômico + /ext), GUI/ETA/progresso/tema/DnD/player/snapshot em thread/seletor de pastas, extensão do navegador + conteúdo do popup (caixa em cima/qualidade) + guia 1º uso (X-MiniDM-Ext), autostart (registro/XDG), atalhos no Menu Iniciar (PowerShell COM/XDG), modo portable (portable.flag → ./data), share ACTION_SEND, webui (qualidade/destino/busca/interações da fila/configurações/guia da extensão), Android (SAF/ponte Java + tray/pub))
+tests/           716 testes (engine, stream, mídia, DRM, yt-dlp (CLI + runner + downloader in-process), integrações yt-dlp A–F, perfis/templates de nome (ponto no título × extensão), categorias (incl. pasta Torrents), deps (incl. runtime JS e ffmpeg do APK + auto_delegate sem yt-dlp em magnet), fila multi-processo + reorder + gate de concorrência ao vivo, nome em paralelo (before_dl + resolve em segundo plano), mux, HLS ao vivo, FTP/SFTP, torrent (aria2 RPC + watchdog de metadados + params do addTorrent/magnet byte a byte + lista de arquivos e aviso dn≠info.name + seguimento do followedBy do magnet + espaço em disco + retry de RPC), spotify (metadados embed/oEmbed + match por duração + recusa DRM em todas as entradas), API (incl. /open + /browse + /task + /config atômico + /ext), GUI/ETA/progresso/tema/DnD/player/snapshot em thread/seletor de pastas, extensão do navegador + conteúdo do popup (caixa em cima/qualidade) + guia 1º uso (X-MiniDM-Ext), autostart (registro/XDG), atalhos no Menu Iniciar (PowerShell COM/XDG), modo portable (portable.flag → ./data), share ACTION_SEND, webui (qualidade/destino/busca/interações da fila/configurações/guia da extensão), Android (SAF/ponte Java + tray/pub))
 e2e_mux_real.py  E2E real do mux (ffmpeg gera a mídia e mescla)
 e2e_live_real.py E2E real do HLS ao vivo (playlist que cresce + mux ao vivo)
 e2e_ftp_real.py  E2E real de FTP/SFTP (scheduler -> engine remota -> retry 550)

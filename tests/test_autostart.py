@@ -65,12 +65,12 @@ class TestCommand(unittest.TestCase):
         self.assertIn(r"C:\Python\python.exe", cmd)
 
     def test_frozen_e_o_exe_sem_argumentos(self):
-        # PyInstaller: minidm-gui abre a janela; minidm sem args → GUI
+        # PyInstaller: o executável único sem args cai na GUI
         with mock.patch.object(autostart.sys, "executable",
-                               r"C:\minidm\minidm-gui.exe"), \
+                               r"C:\minidm\minidm.exe"), \
              mock.patch.object(autostart.sys, "frozen", True, create=True):
             cmd = autostart.command()
-        self.assertEqual(cmd, r'"C:\minidm\minidm-gui.exe"')
+        self.assertEqual(cmd, r'"C:\minidm\minidm.exe"')
         self.assertNotIn("-m", cmd)          # sem subcomando, sem args
 
 

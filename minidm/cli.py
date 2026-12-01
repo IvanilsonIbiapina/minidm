@@ -1105,6 +1105,30 @@ def _safe_stdio() -> None:
             pass                    # stream sem reconfigure (teste, StringIO)
 
 
+def _hide_console_if_own() -> None:
+    """Esconde o console do .exe único quando ele é só nosso.
+
+    No onefile (`console=True`) o duplo clique abre uma janela de
+    console junto da GUI. Se o processo veio de um cmd/PowerShell, o
+    console é compartilhado com o shell do usuário e NÃO pode sumir.
+    `GetConsoleProcessList` distingue os dois casos (1 = só nós).
+    Só Windows + congelado; em dev/testes é no-op.
+    """
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return
+    try:
+        import ctypes
+
+        k32 = ctypes.windll.kernel32
+        procs = (ctypes.c_uint * 2)()
+        if k32.GetConsoleProcessList(procs, 2) <= 1:
+            hwnd = k32.GetConsoleWindow()
+            if hwnd:
+                ctypes.windll.user32.ShowWindow(hwnd, 0)   # SW_HIDE
+    except Exception:                  # noqa: BLE001 — cosmético
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
     _safe_stdio()
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -1114,6 +1138,7 @@ def main(argv: list[str] | None = None) -> int:
         # (antes o argparse exigia subcomando, a janela abria o erro e
         # fechava: dava a impressão de que "não abriu"). Ajuda em
         # `minidm --help`.
+        _hide_console_if_own()
         return cmd_gui(None)
     args = build_parser().parse_args(argv)
     if args.cmd == "config" and args.action == "set" and not (args.key and args.value):

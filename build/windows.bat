@@ -1,6 +1,6 @@
 @echo off
-REM Build do minidm p/ Windows (CI): deps + PyInstaller onedir.
-REM Saída esperada: dist\minidm\ e dist\minidm-gui\ (onedir).
+REM Build do minidm p/ Windows (CI): deps + PyInstaller onefile.
+REM Saida esperada: dist\minidm.exe (arquivo unico, sem _internal).
 setlocal
 python -m pip install --upgrade pip
 if errorlevel 1 exit /b 1

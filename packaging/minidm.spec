@@ -1,21 +1,29 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Spec do PyInstaller — minidm-gui (janela) + minidm (console).
+"""Spec do PyInstaller — UM executável (onefile): CLI + GUI no mesmo .exe.
 
 Rodar da raiz do projeto:
 
     pyinstaller packaging/minidm.spec --noconfirm
 
 Saída em `dist/`:
-    minidm-gui(.exe)   interface gráfica (sem console, ícone packaging/minidm.ico)
-    minidm(.exe)       CLI (console)
+    minidm(.exe)   arquivo único (sem pasta `_internal`)
+
+Comportamento:
+* sem argumentos (duplo clique) -> abre a GUI (`cli.main` -> `cmd_gui`);
+* com subcomando (`add`, `list`, `deps`, `gui`…) -> CLI normal;
+* `console=True` porque o CLI precisa de stdout/stderr. Ao abrir a GUI
+  por duplo clique, `cli._hide_console_if_own()` esconde o console —
+  mas NÃO mexe quando o exe foi chamado de um cmd/PowerShell (console
+  compartilhado com o shell do usuário).
 
 Notas:
-* onedir (não onefile): inicia mais rápido e o antivirus reclama menos;
-* `minidm.ytdlp` embute o **yt-dlp** (frente 3, licença dual
-  Unlicense/GPLv2 — pacote deles incluído, código não copiado; a CLI
-  roda in-process no `.exe` congelado). O **ffmpeg** continua EXTERNO
-  (LGPL/GPL e grande demais); sem ele seguem arquivos diretos e
-  formatos progressivos;
+* onefile extrai o bundle p/ `%TEMP%/_MEIxxxx` no start: inicia alguns
+  segundos mais devagar que o onedir antigo, em troca de um único
+  arquivo (pedido do usuário);
+* `minidm.ytdlp` embute o **yt-dlp** (licença dual Unlicense/GPLv2 —
+  pacote deles incluído, código não copiado; a CLI roda in-process no
+  `.exe` congelado). O **ffmpeg** continua EXTERNO (LGPL/GPL e grande
+  demais); sem ele seguem arquivos diretos e formatos progressivos;
 * tkinterdnd2 é opcional: se ausente, a GUI cai em Ctrl+V (mesmo parsing).
 """
 
@@ -44,7 +52,6 @@ except Exception:
 block_cipher = None
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))          # noqa: F821
 ICON = os.path.join(ROOT, "packaging", "minidm.ico")
-VERSION = "6.42.63.3"   # só p/ info de arquivo; a real está em minidm.__version__
 
 # yt-dlp EMBUTIDO (frente 3): `minidm.ytdlp` faz `import yt_dlp` como
 # último fallback e, no .exe congelado, roda a CLI in-process. O
@@ -72,9 +79,12 @@ datas = [
      "webui"),
 ] + ytdlp_datas
 
-common = dict(
-    hiddenimports=hidden,
+analysis = Analysis(
+    [os.path.join(ROOT, "minidm", "cli.py")],
+    pathex=[ROOT],
+    binaries=[],
     datas=datas,
+    hiddenimports=hidden,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -82,65 +92,22 @@ common = dict(
     cipher=block_cipher,
     noarchive=False,
 )
+pyz = PYZ(analysis.pure, analysis.zipped_data, cipher=block_cipher)  # noqa: F821
 
-# --------------------------------------------------------------- GUI (janela)
-gui_a = Analysis(
-    [os.path.join(ROOT, "minidm", "gui.py")],
-    pathex=[ROOT],
-    binaries=[],
-    **common,
-)
-gui_pyz = PYZ(gui_a.pure, gui_a.zipped_data, cipher=block_cipher)   # noqa: F821
-gui_exe = EXE(
-    gui_pyz,
-    gui_a.scripts,
+# onefile: binários/dados vão DENTRO do exe (sem COLLECT)
+exe = EXE(
+    pyz,
+    analysis.scripts,
+    analysis.binaries,
+    analysis.zipfiles,
+    analysis.datas,
     [],
-    exclude_binaries=True,
-    name="minidm-gui",
+    name="minidm",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=False,          # sem terminal (duplo clique)
+    console=True,           # CLI precisa de stdout; a GUI esconde o console
     icon=ICON if os.path.exists(ICON) else None,
     version=None,
-)
-gui_col = COLLECT(
-    gui_exe,
-    gui_a.binaries,
-    gui_a.zipfiles,
-    gui_a.datas,
-    strip=False,
-    upx=False,
-    name="minidm-gui",
-)
-
-# ------------------------------------------------------------ CLI (console)
-cli_a = Analysis(
-    [os.path.join(ROOT, "minidm", "cli.py")],
-    pathex=[ROOT],
-    binaries=[],
-    **common,
-)
-cli_pyz = PYZ(cli_a.pure, cli_a.zipped_data, cipher=block_cipher)   # noqa: F821
-cli_exe = EXE(
-    cli_pyz,
-    cli_a.scripts,
-    [],
-    exclude_binaries=True,
-    name="minidm",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,
-    console=True,           # terminal p/ subcomandos
-)
-cli_col = COLLECT(
-    cli_exe,
-    cli_a.binaries,
-    cli_a.zipfiles,
-    cli_a.datas,
-    strip=False,
-    upx=False,
-    name="minidm",
 )

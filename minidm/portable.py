@@ -1,18 +1,17 @@
 # -*- coding: utf-8 -*-
 """Modo portable — item 3 do ROADMAP ("versões portable").
 
-O onedir já é quase portátil (extraia e rode), mas a fila e a
+O executável único já é quase portátil (extraia e rode), mas a fila e a
 configuração moram em ``~/.minidm`` — num pendrive isso deixa o rastro
-na máquina. Um arquivo ``portable.flag`` **ao lado do bundle** muda
+na máquina. Um arquivo ``portable.flag`` **ao lado do executável** muda
 tudo: a pasta de dados vira ``<onde está o flag>/data`` e o minidm
 inteiro (GUI, CLI, daemon) carrega e guarda a fila ali.
 
-Detecção: sobe a árvore a partir do diretório do executável (o exe do
-bundle fica em ``<raiz>/minidm-gui/`` ou ``<raiz>/minidm/``, e o flag
-vive na **raiz**, junto do ``LEIA-ME.txt`` — os DOIS exes encontram o
-mesmo flag e dividem a mesma fila). Máximo de 3 níveis (dir do exe +
-2). Em desenvolvimento (``python.exe`` de instalação) quase nunca há
-flag — o comportamento padrão ``~/.minidm`` continua.
+Detecção: sobe a árvore a partir do diretório do executável (o exe fica
+na mesma pasta do flag, na **raiz**, junto do ``LEIA-ME.txt``). Máximo
+de 3 níveis (dir do exe + 2) para aceitar o zip antigo em subpasta. Em
+desenvolvimento (``python.exe`` de instalação) quase nunca há flag — o
+comportamento padrão ``~/.minidm`` continua.
 
 Sem flag: ``data_dir()`` devolve ``None`` e todo mundo cai no padrão.
 Apagar o arquivo volta ao padrão — é um switch, não uma instalação.

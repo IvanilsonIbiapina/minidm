@@ -71,13 +71,13 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            cli: dist/minidm/minidm.exe
+            cli: dist/minidm.exe
             pkg: minidm-win64.zip
           - os: ubuntu-latest
-            cli: dist/minidm/minidm
+            cli: dist/minidm
             pkg: minidm-linux-x86_64.tar.gz
           - os: macos-latest
-            cli: dist/minidm/minidm
+            cli: dist/minidm
             pkg: minidm-macos-arm64.tar.gz
     runs-on: ${{ matrix.os }}
     steps:
@@ -122,21 +122,21 @@ jobs:
             exit "$status"
           fi
 
-      # onedir = exe + _internal/: o PACOTE leva a pasta inteira
-      # (um .exe solto não roda — precisa do _internal ao lado)
-      - name: pacota (bundle completo)
+      # onefile = UM executável (sem pasta _internal/): o pacote leva só
+      # o exe + LEIA-ME.txt
+      - name: pacota (executável único)
         shell: bash
         run: |
           cp packaging/LEIA-ME.txt dist/
           if [ "${{ runner.os }}" = "Windows" ]; then
-            (cd dist && 7z a "../${{ matrix.pkg }}" minidm minidm-gui LEIA-ME.txt)
-            # zip PORTÁTIL distinto (item 3 do ROADMAP): mesmo bundle +
+            (cd dist && 7z a "../${{ matrix.pkg }}" minidm.exe LEIA-ME.txt)
+            # zip PORTÁTIL distinto (item 3 do ROADMAP): mesmo exe +
             # portable.flag — fila/config em ./data ao lado do exe.
             # O flag entra DEPOIS do zip normal, que não o deve conter.
             cp packaging/portable.flag dist/
-            (cd dist && 7z a "../minidm-portable-win64.zip" minidm minidm-gui LEIA-ME.txt portable.flag)
+            (cd dist && 7z a "../minidm-portable-win64.zip" minidm.exe LEIA-ME.txt portable.flag)
           else
-            tar -czf "${{ matrix.pkg }}" -C dist minidm minidm-gui LEIA-ME.txt
+            tar -czf "${{ matrix.pkg }}" -C dist minidm LEIA-ME.txt
           fi
           ls -lh "${{ matrix.pkg }}"
 
@@ -250,9 +250,11 @@ jobs:
             | `minidm-macos-arm64.tar.gz` | macOS Apple Silicon |
             | `minidm-android.apk` | Android (arm64-v8a + x86_64) |
 
-            Cada zip traz `minidm/` (CLI) + `minidm-gui/` (interface) +
-            `LEIA-ME.txt` — extraia e duplo clique em
-            `minidm-gui/minidm-gui.exe`. Sem Python instalado na máquina.
+            Cada pacote traz **um executável único** (`minidm.exe` /
+            `minidm`) + `LEIA-ME.txt` — sem pastas `_internal` nem
+            `minidm-gui`. Extraia e duplo clique: a GUI abre; pelo
+            terminal, `minidm --help` mostra os comandos. Sem Python
+            instalado na máquina.
             Se o SmartScreen bloquear: "Mais informações" → "Executar assim".
             **yt-dlp vem embutido** (zip e APK — links de página como
             YouTube funcionam sem instalar nada); o ffmpeg continua externo

@@ -44,16 +44,17 @@ integração com o sistema:
   LEIA-ME e reavaliar se o projeto crescer.
 
 ### 3. Versões portable
-O onedir já é quase portátil (extraia e rode). O modo completo:
+O executável único já é quase portátil (extraia e rode). O modo completo:
 
-* **feito**: arquivo `portable.flag` ao lado do bundle → config/fila
-  em `<flag>/data` (em vez de `~/.minidm`) — detecção sobe a árvore do
-  exe, GUI/CLI/daemon compartilham a mesma pasta (`minidm/portable.py`);
+* **feito**: arquivo `portable.flag` ao lado do executável → config/fila
+  em `<flag>/data` (em vez de `~/.minidm`) — detecção aceita o exe na
+  mesma pasta e a subpasta do layout antigo; GUI/CLI/daemon
+  compartilham a mesma pasta (`minidm/portable.py`);
 * **feito**: zip "portable" distinto na release
-  (`minidm-portable-win64.zip`, mesmo bundle + flag; o normal não tem
+  (`minidm-portable-win64.zip`, mesmo exe + flag; o normal não tem
   a flag);
-* candidato opcional: build `onefile` p/ uso avulso (inicia mais lento
-  que onedir — medir antes de trocar).
+* **feito**: build `onefile` (arquivo único, sem `_internal/`) — é o
+  empacotamento padrão; o start extrai para `%TEMP%/_MEIxxxx`.
 
 ## Já feito (referência)
 
@@ -69,8 +70,9 @@ O onedir já é quase portátil (extraia e rode). O modo completo:
   `task.published_path`; flag `android_public_downloads` (padrão ligado).
 * UI completa: tema, ícones, busca, DnD, menu de contexto, fila por
   arrasto, toasts, onboarding, detalhes ao vivo.
-* Empacotamento: PyInstaller onedir (GUI+CLI), CI Win/Linux/macOS,
-  bundle sem yt-dlp e sem numpy (57 MB), Termux p/ Android.
+* Empacotamento: PyInstaller onefile (GUI+CLI no mesmo exe), CI
+  Win/Linux/macOS, bundle sem yt-dlp e sem numpy (57 MB), Termux p/
+  Android.
 * **APK Android** (`android/`): Chaquopy 17.2 + WebView + `webui/`
   (página servida pela própria API); job `apk` na CI e anexo
   `minidm-android.apk` na Release por tag.

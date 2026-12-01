@@ -40,10 +40,10 @@ class TestTarget(unittest.TestCase):
 
     def test_frozen_aponta_pro_exe_sem_argumentos(self):
         with mock.patch.object(autostart.sys, "executable",
-                               r"C:\minidm\minidm-gui.exe"), \
+                               r"C:\minidm\minidm.exe"), \
              mock.patch.object(autostart.sys, "frozen", True, create=True):
             exe, args = autostart.target()
-        self.assertEqual(exe, r"C:\minidm\minidm-gui.exe")
+        self.assertEqual(exe, r"C:\minidm\minidm.exe")
         self.assertEqual(args, "")
 
     def test_dev_usa_pythonw_no_windows(self):
@@ -204,11 +204,11 @@ class TestScriptPowerShell(unittest.TestCase):
                          "'C:\\o''brien'")
         with mock.patch.object(shortcuts, "_run_ps") as run:
             shortcuts._lnk_write(r"C:\Menu\minidm.lnk",
-                                 r"C:\m\minidm-gui.exe", "", "desc")
+                                 r"C:\m\minidm.exe", "", "desc")
         script = run.call_args[0][0]
         self.assertIn("WScript.Shell", script)
         self.assertIn("CreateShortcut('C:\\Menu\\minidm.lnk')", script)
-        self.assertIn("TargetPath='C:\\m\\minidm-gui.exe'", script)
+        self.assertIn("TargetPath='C:\\m\\minidm.exe'", script)
         self.assertIn("Arguments=''", script)
         self.assertIn("Description='desc'", script)
         self.assertTrue(script.rstrip().endswith("$d.Save()"))
@@ -248,7 +248,7 @@ class TestPowerShellReal(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="minidm-lnk-")
         # backend já é win no host; alvo determinístico
         p = mock.patch.object(autostart, "command",
-                              return_value=r'"C:\m\minidm-gui.exe"')
+                              return_value=r'"C:\m\minidm.exe"')
         p.start()
         self.addCleanup(p.stop)
 
@@ -332,8 +332,8 @@ class TestCliShortcuts(unittest.TestCase):
               "enabled": True,
               "paths": [r"C:\M\minidm.lnk", r"C:\M\LEIA-ME.lnk"],
               "missing": [r"C:\M\LEIA-ME.lnk"],
-              "registered": r"C:\antigo\minidm-gui.exe",
-              "command": r'"C:\novo\minidm-gui.exe"', "stale": True}
+              "registered": r"C:\antigo\minidm.exe",
+              "command": r'"C:\novo\minidm.exe"', "stale": True}
         with mock.patch.object(shortcuts, "supported", return_value=True), \
              mock.patch.object(shortcuts, "status", return_value=st):
             code, out, _ = self._run(["shortcuts", "status"])

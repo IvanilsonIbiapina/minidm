@@ -14,11 +14,10 @@ Dois backends, sem admin e sem dependências:
 macOS (LaunchAgents) não é suportado — ``supported()`` responde False e
 o CLI dá a instrução em vez de falhar mudo.
 
-O comando registrado é SEMPRE o que abre a **GUI**: no bundle
-PyInstaller é o próprio ``.exe`` sem argumentos (``minidm-gui`` roda a
-janela direto; ``minidm`` cai em ``cmd_gui`` pelo ``main()`` sem args);
-em desenvolvimento é ``pythonw -m minidm`` (pythonw = sem janela de
-console piscando no login do Windows).
+O comando registrado é SEMPRE o que abre a **GUI**: no executável único
+do PyInstaller é o próprio ``.exe`` sem argumentos (``main()`` cai em
+``cmd_gui``); em desenvolvimento é ``pythonw -m minidm`` (pythonw = sem
+janela de console piscando no login do Windows).
 
 Uso:  minidm autostart on|off|status   (ou o menu Arquivo da GUI)
 """

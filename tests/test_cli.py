@@ -53,6 +53,56 @@ class TestSemArgs(unittest.TestCase):
         g.assert_not_called()
 
 
+class TestConsoleOculto(unittest.TestCase):
+    """O .exe único (onefile, `console=True`) esconde o console só quando
+    ele é exclusivo do processo (duplo clique) — nunca quando o exe foi
+    chamado de um cmd/PowerShell, que compartilha o console do usuário."""
+
+    @staticmethod
+    def _windll(n_procs: int):
+        k32 = mock.Mock()
+        k32.GetConsoleProcessList.return_value = n_procs
+        k32.GetConsoleWindow.return_value = 4242
+        user32 = mock.Mock()
+        windll = mock.Mock()
+        windll.kernel32 = k32
+        windll.user32 = user32
+        return windll, k32, user32
+
+    def test_console_proprio_esconde(self):
+        windll, k32, user32 = self._windll(1)
+        with mock.patch.object(cli.os, "name", "nt"), \
+                mock.patch.object(cli.sys, "frozen", True, create=True), \
+                mock.patch("ctypes.windll", windll, create=True):
+            cli._hide_console_if_own()
+        k32.GetConsoleProcessList.assert_called_once()
+        user32.ShowWindow.assert_called_once_with(4242, 0)   # SW_HIDE
+
+    def test_console_compartilhado_nao_esconde(self):
+        # 2+ processos = cmd/PowerShell junto: esconder mataria a janela
+        windll, _k32, user32 = self._windll(3)
+        with mock.patch.object(cli.os, "name", "nt"), \
+                mock.patch.object(cli.sys, "frozen", True, create=True), \
+                mock.patch("ctypes.windll", windll, create=True):
+            cli._hide_console_if_own()
+        user32.ShowWindow.assert_not_called()
+
+    def test_em_desenvolvimento_e_noop(self):
+        windll, k32, user32 = self._windll(1)
+        with mock.patch.object(cli.os, "name", "nt"), \
+                mock.patch.object(cli.sys, "frozen", False, create=True), \
+                mock.patch("ctypes.windll", windll, create=True):
+            cli._hide_console_if_own()
+        k32.GetConsoleProcessList.assert_not_called()
+        user32.ShowWindow.assert_not_called()
+
+    def test_main_sem_args_chama_o_hide(self):
+        with mock.patch.object(cli, "_hide_console_if_own") as h, \
+                mock.patch.object(cli, "cmd_gui", return_value=0):
+            self.assertEqual(cli.main([]), 0)
+        h.assert_called_once()
+
+
 class TestCategoriaTorrents(unittest.TestCase):
     """Magnet/.torrent sem --category cai na pasta Torrents (como o IDM
     separa Vídeos/Músicas: torrents têm pasta própria)."""
