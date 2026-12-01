@@ -1111,8 +1111,10 @@ def _hide_console_if_own() -> None:
     No onefile (`console=True`) o duplo clique abre uma janela de
     console junto da GUI. Se o processo veio de um cmd/PowerShell, o
     console é compartilhado com o shell do usuário e NÃO pode sumir.
-    `GetConsoleProcessList` distingue os dois casos (1 = só nós).
-    Só Windows + congelado; em dev/testes é no-op.
+    `GetConsoleProcessList` distingue os casos: o duplo clique tem só
+    o bootloader (pai) + o app (filho) = 2; cmd/PowerShell somam o
+    shell = 3+ (medido em Windows 11 com PyInstaller 6). Só Windows +
+    congelado; em dev/testes é no-op.
     """
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return
@@ -1120,8 +1122,8 @@ def _hide_console_if_own() -> None:
         import ctypes
 
         k32 = ctypes.windll.kernel32
-        procs = (ctypes.c_uint * 2)()
-        if k32.GetConsoleProcessList(procs, 2) <= 1:
+        procs = (ctypes.c_uint * 4)()
+        if k32.GetConsoleProcessList(procs, 4) <= 2:
             hwnd = k32.GetConsoleWindow()
             if hwnd:
                 ctypes.windll.user32.ShowWindow(hwnd, 0)   # SW_HIDE

@@ -78,6 +78,15 @@ class TestConsoleOculto(unittest.TestCase):
         k32.GetConsoleProcessList.assert_called_once()
         user32.ShowWindow.assert_called_once_with(4242, 0)   # SW_HIDE
 
+    def test_onefile_pai_e_filho_esconde(self):
+        # PyInstaller onefile: bootloader (pai) + app (filho) = 2
+        windll, _k32, user32 = self._windll(2)
+        with mock.patch.object(cli.os, "name", "nt"), \
+                mock.patch.object(cli.sys, "frozen", True, create=True), \
+                mock.patch("ctypes.windll", windll, create=True):
+            cli._hide_console_if_own()
+        user32.ShowWindow.assert_called_once_with(4242, 0)
+
     def test_console_compartilhado_nao_esconde(self):
         # 2+ processos = cmd/PowerShell junto: esconder mataria a janela
         windll, _k32, user32 = self._windll(3)
