@@ -1334,7 +1334,9 @@ class MinidmApp(_Root):
                         f"Não deu para verificar os navegadores:\n{val}",
                         parent=self)
                 return
-            if val.get("offer"):
+            # no menu (force) o diálogo abre mesmo se já houver instalação —
+            # dá p/ instalar nos outros navegadores ou repetir a política
+            if val.get("offer") or (force and val.get("browsers")):
                 self._dlg_ext_install(val)
                 return
             self._mark_ext_setup_done()
@@ -1396,9 +1398,12 @@ class MinidmApp(_Root):
         frm.pack(fill="both", expand=True)
         ttk.Label(frm, text="Instalar a extensão do minidm?",
                   font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        ja = ("A extensão já aparece instalada em pelo menos um navegador; "
+              "instalar de novo é opcional.\n\n"
+              if plan.get("installed") else "")
         ttk.Label(
             frm, justify="left", wraplength=470,
-            text=(f"A extensão envia downloads para o minidm direto do "
+            text=(ja + f"A extensão envia downloads para o minidm direto do "
                   f"navegador ({browsers}).\n\n"
                   "Automático: grava uma política do navegador; ao "
                   "reiniciar, o Chrome/Edge baixa a extensão sozinho "

@@ -209,6 +209,30 @@ class TestStatus(unittest.TestCase):
         self.assertTrue(ed["profiles"][0]["installed"])
         self.assertEqual(st["ext_id"], art["ext_id"])
 
+    def test_detecta_por_nome_vindo_de_outra_pasta(self):
+        # exe onefile × instalação antiga (repo): id/path não batem, nome sim
+        _mk_profile(self.edge, "Default", {
+            "pathderivedid1234567890abcdef": {
+                "location": 4, "path": r"C:\outra\pasta",
+                "manifest": {"name": "minidm bridge", "version": "2.0"}}})
+        st = E.status(tempfile.mkdtemp(), ext_dir=self.ext_dir)
+        ed = next(b for b in st["browsers"] if b["name"] == "edge")
+        self.assertTrue(ed["profiles"][0]["installed"])
+        self.assertEqual(ed["profiles"][0]["ext_name"], "minidm bridge")
+
+    def test_detecta_pela_manifest_da_pasta(self):
+        # Secure Preferences não guarda manifest: lê o manifest.json do
+        # location=4 (instalação antiga em outra pasta, id não bate)
+        outra = _mk_ext_dir()
+        _mk_profile(self.chrome, "Default", {
+            "pathderivedid1234567890abcdef": {
+                "location": 4, "path": outra}})
+        st = E.status(tempfile.mkdtemp(), ext_dir=self.ext_dir)
+        ch = next(b for b in st["browsers"] if b["name"] == "chrome")
+        self.assertTrue(ch["profiles"][0]["installed"])
+        self.assertEqual(ch["profiles"][0]["ext_name"], "minidm bridge")
+        self.assertEqual(ch["profiles"][0]["version"], "2.0")
+
     def test_ausente_quando_sem_entrada(self):
         _mk_profile(self.chrome, "Default", {})   # perfil vazio
         st = E.status(tempfile.mkdtemp(), ext_dir=self.ext_dir)

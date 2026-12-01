@@ -368,8 +368,10 @@ def _read_secure_prefs(profile_dir: str) -> dict:
 def _find_ext_in_profile(prefs: dict, ext_id: str, ext_dir: str) -> Optional[dict]:
     """Procura a extensão do minidm nas settings de um perfil.
 
-    Casa por id calculado OU por `path` apontando dentro da nossa pasta
-    (o unpacked tem o id derivado do caminho, que muda se a pasta move).
+    Casa por id calculado, por `path` apontando p/ a nossa pasta, ou pelo
+    nome do manifest — o unpacked tem o id derivado do caminho, então uma
+    instalação antiga (repo/pasta anterior) não bate nem por id nem por
+    path, mas continua sendo a nossa extensão.
     """
     settings = (prefs.get("extensions", {}) or {}).get("settings", {}) or {}
     ext_dir_abs = os.path.abspath(ext_dir) if ext_dir else ""
@@ -377,17 +379,32 @@ def _find_ext_in_profile(prefs: dict, ext_id: str, ext_dir: str) -> Optional[dic
         if not isinstance(s, dict):
             continue
         path = s.get("path", "") or ""
-        if eid == ext_id or (ext_dir_abs and path
-                             and os.path.abspath(path) == ext_dir_abs):
+        manifest = dict(s.get("manifest", {}) or {})
+        # O Secure Preferences NÃO guarda o manifest do unpacked; lemos o
+        # manifest.json da pasta apontada (location=4) p/ reconhecer uma
+        # instalação antiga (repo/pasta anterior) que o id/path não casam.
+        if path and s.get("location") == 4 and not manifest.get("name"):
+            try:
+                with open(os.path.join(path, "manifest.json"), "r",
+                          encoding="utf-8") as f:
+                    disco = json.load(f)
+                manifest.setdefault("name", disco.get("name"))
+                manifest.setdefault("version", disco.get("version"))
+            except (OSError, ValueError):
+                pass
+        mesmo_nome = (str(manifest.get("name") or "").strip().lower()
+                      == "minidm bridge")
+        if (eid == ext_id or mesmo_nome
+                or (ext_dir_abs and path
+                    and os.path.abspath(path) == ext_dir_abs)):
             loc = s.get("location")
             return {
                 "ext_id": eid,
                 "location": loc,
                 "location_label": _LOCATION.get(loc, str(loc)),
                 "state": s.get("state"),
-                "version": s.get("version")
-                or (s.get("manifest", {}) or {}).get("version"),
-                "ext_name": (s.get("manifest", {}) or {}).get("name"),
+                "version": s.get("version") or manifest.get("version"),
+                "ext_name": manifest.get("name"),
                 "path": path,
                 "from_webstore": s.get("from_webstore", False),
             }
