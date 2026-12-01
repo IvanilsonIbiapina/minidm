@@ -258,6 +258,27 @@ class TestFirstRun(unittest.TestCase):
         self.assertEqual(plan["browsers"], [])
 
 
+class TestExtDirFrozen(unittest.TestCase):
+    """Onefile: a extensão é copiada p/ `<data_dir>` (o _MEIxxxx some)."""
+
+    def test_copia_para_data_dir_em_vez_do_temp(self):
+        tmp = tempfile.mkdtemp()
+        with mock.patch.object(E.sys, "frozen", True, create=True), \
+             mock.patch("minidm.config.default_data_dir",
+                        return_value=tmp), \
+             mock.patch.object(E, "_ext_persistente_pronto", False):
+            d = E.default_ext_dir()
+        dest = os.path.join(tmp, "browser_ext")
+        self.assertEqual(os.path.normcase(d), os.path.normcase(dest))
+        self.assertTrue(os.path.isfile(os.path.join(dest, "manifest.json")))
+        self.assertNotIn("_MEI", d)
+
+    def test_dev_usa_a_pasta_do_repositorio(self):
+        self.assertFalse(getattr(sys, "frozen", False))
+        d = E.default_ext_dir()
+        self.assertTrue(os.path.isfile(os.path.join(d, "manifest.json")))
+
+
 # ============================================================== política
 @unittest.skipUnless(sys.platform == "win32",
                      "política de registro é exclusiva do Windows")

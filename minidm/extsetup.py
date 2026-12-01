@@ -32,7 +32,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import struct
+import sys
 import zipfile
 from typing import Optional
 
@@ -238,10 +240,44 @@ def _ext_version(ext_dir: str) -> str:
 
 
 # ------------------------------------------------------- caminhos/atalhos
+_ext_persistente_pronto = False
+
+
+def _materializa_ext(src: str) -> str:
+    """Copia ``browser_ext`` p/ ``<data_dir>/browser_ext`` e devolve a cópia.
+
+    No executável onefile o bundle vive em ``%TEMP%/_MEIxxxx``, que é
+    apagado ao fechar — carregar a extensão "unpacked" dali deixaria o
+    navegador com um caminho morto no próximo start. A cópia em
+    ``<data_dir>`` (respeita ``portable.flag``) sobrevive.
+    """
+    global _ext_persistente_pronto
+    from minidm.config import default_data_dir
+
+    dest = os.path.join(default_data_dir(), "browser_ext")
+    if _ext_persistente_pronto:
+        return dest
+    try:
+        for root, _dirs, files in os.walk(src):
+            rel = os.path.relpath(root, src)
+            out = dest if rel == "." else os.path.join(dest, rel)
+            os.makedirs(out, exist_ok=True)
+            for name in files:
+                shutil.copyfile(os.path.join(root, name),
+                                os.path.join(out, name))
+        _ext_persistente_pronto = True
+    except OSError:
+        return src             # sem permissão: usa o bundle (sessão atual)
+    return dest
+
+
 def default_ext_dir() -> str:
-    """Pasta da extensão embarcada (irmã do pacote ``minidm``)."""
+    """Pasta da extensão: repositório em dev, cópia persistente no exe."""
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(here, "browser_ext")
+    src = os.path.join(here, "browser_ext")
+    if not getattr(sys, "frozen", False):
+        return src
+    return _materializa_ext(src)
 
 
 def build_artifacts(data_dir: str, ext_dir: str, api_port: int) -> dict:
