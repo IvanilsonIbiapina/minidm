@@ -25,6 +25,20 @@ argumentos abre a janela; com um subcomando (add, list, deps...) roda
 no terminal. Na primeira abertura ele extrai o bundle para uma pasta
 temporária (%TEMP%/_MEIxxxx): o start leva alguns segundos a mais.
 
+EXTENSÃO DO NAVEGADOR (Chrome/Edge/Brave)
+-----------------------------------------
+Na primeira abertura, se houver um desses navegadores sem a extensão,
+a janela pergunta como instalar:
+   "Instalar automaticamente"  CRX3 + política do navegador (a API do
+                               navegador já vem ligada na GUI)
+   "Passo a passo"             copia a pasta e ensina o "Carregar
+                               expandida" (Ctrl+Shift+O no navegador)
+   "Agora não"                 não instala nada
+A escolha fica salva (não pergunta de novo). Para repetir depois:
+menu  Arquivo -> "Instalar extensão do navegador…". No executável
+único a pasta fica em  ~/.minidm/browser_ext  (ou ./data/browser_ext
+no portable) — o %TEMP% do onefile some ao fechar.
+
 LINHA DE COMANDO (minidm.exe / minidm)
 ---------------------------------------
    minidm --help          ajuda
