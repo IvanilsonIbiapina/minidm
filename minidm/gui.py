@@ -209,8 +209,12 @@ class MinidmApp(_Root):
         self._update_toolbar_state()
 
         # primeira execução: dicas rápidas (uma vez; config onboarding_done)
+        # e, na sequência, a oferta de instalar a extensão do navegador
+        # (uma vez; config ext_setup_done) — sempre com consentimento.
         if not getattr(self.config_app, "onboarding_done", False):
             self._schedule(350, self._dlg_welcome)
+        elif not getattr(self.config_app, "ext_setup_done", False):
+            self._schedule(350, self._maybe_ext_first_run)
 
         self._tick()
         self._snap_wake.set()       # primeira snapshot já (a UI não fica
@@ -483,6 +487,11 @@ class MinidmApp(_Root):
                                    command=self._toggle_shortcuts)
         if tem_marcas:
             m_file.add_separator()
+        # reabre a instalação da extensão a qualquer momento (mesmo depois
+        # de "Agora não" no 1º uso — o flag só evita o popup automático)
+        m_file.add_command(label="Instalar extensão do navegador…",
+                           command=self._dlg_ext)
+        m_file.add_separator()
         m_file.add_command(label="Sair", command=self._really_quit)
         menubar.add_cascade(label="Arquivo", menu=m_file)
 
@@ -1294,6 +1303,201 @@ class MinidmApp(_Root):
             self.config_app.save()
         except OSError:
             pass
+        # logo depois do onboarding: extensão do navegador (1º uso)
+        if not getattr(self.config_app, "ext_setup_done", False):
+            self._schedule(150, self._maybe_ext_first_run)
+
+    # ------------------------------------------------- extensão do navegador
+    def _maybe_ext_first_run(self, force: bool = False):
+        """1º uso (ou menu): oferece a instalação da extensão.
+
+        A varredura de perfis (Chrome/Edge/Brave em LOCALAPPDATA) roda
+        numa thread e o resultado volta ao mainloop por polling curto —
+        nenhum widget é tocado fora da thread principal.
+        """
+        if not force and getattr(self.config_app, "ext_setup_done", False):
+            return
+        if getattr(self, "_ext_busy", False):
+            return                       # varredura/diálogo já em andamento
+        self._ext_busy = True
+
+        def scan():
+            from minidm import extsetup
+            return extsetup.first_run_plan(self.config_app.data_dir)
+
+        def done(kind, val):
+            self._ext_busy = False
+            if kind == "err":
+                if force:
+                    messagebox.showerror(
+                        "Extensão do navegador",
+                        f"Não deu para verificar os navegadores:\n{val}",
+                        parent=self)
+                return
+            if val.get("offer"):
+                self._dlg_ext_install(val)
+                return
+            self._mark_ext_setup_done()
+            if force:
+                if val.get("installed"):
+                    messagebox.showinfo(
+                        "Extensão do navegador",
+                        "A extensão do minidm já está instalada no "
+                        "navegador.", parent=self)
+                else:
+                    messagebox.showinfo(
+                        "Extensão do navegador",
+                        "Nenhum Chrome/Edge/Brave encontrado nesta "
+                        "máquina.\nA pasta da extensão está em "
+                        f"{val.get('ext_dir', '')}.", parent=self)
+
+        self._ext_bg(scan, done)
+
+    def _dlg_ext(self):
+        """Menu Arquivo: reabre a oferta da extensão a qualquer momento."""
+        self._maybe_ext_first_run(force=True)
+
+    def _ext_bg(self, fn, done) -> None:
+        """Roda ``fn`` fora da UI e entrega ``(ok|err, valor)`` no mainloop."""
+        box: "queue.Queue" = queue.Queue(maxsize=1)
+
+        def work():
+            try:
+                box.put(("ok", fn()))
+            except Exception as e:     # noqa: BLE001 — vira diálogo, não traceback
+                box.put(("err", e))
+
+        def poll():
+            try:
+                kind, val = box.get_nowait()
+            except queue.Empty:
+                self._schedule(120, poll)
+                return
+            done(kind, val)
+
+        threading.Thread(target=work, daemon=True).start()
+        self._schedule(120, poll)
+
+    def _mark_ext_setup_done(self) -> None:
+        self.config_app.ext_setup_done = True
+        try:
+            self.config_app.save()
+        except OSError:
+            pass
+
+    def _dlg_ext_install(self, plan: dict):
+        """Consentimento do 1º uso: automático, passo a passo ou agora não."""
+        browsers = ", ".join(plan.get("browsers") or ["Chrome", "Edge"])
+        dlg = tk.Toplevel(self)
+        dlg.title("Extensão do navegador")
+        dlg.transient(self)
+        dlg.resizable(False, False)
+        frm = ttk.Frame(dlg, padding=16)
+        frm.pack(fill="both", expand=True)
+        ttk.Label(frm, text="Instalar a extensão do minidm?",
+                  font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        ttk.Label(
+            frm, justify="left", wraplength=470,
+            text=(f"A extensão envia downloads para o minidm direto do "
+                  f"navegador ({browsers}).\n\n"
+                  "Automático: grava uma política do navegador; ao "
+                  "reiniciar, o Chrome/Edge baixa a extensão sozinho "
+                  "(o navegador pode avisar que ela é gerenciada).\n"
+                  "O passo a passo abre a pasta e ensina o «Carregar "
+                  "expandida»."),
+        ).pack(anchor="w", pady=(8, 14))
+        btns = ttk.Frame(frm)
+        btns.pack(fill="x")
+
+        def fechar(fn):
+            dlg.destroy()
+            fn()
+
+        auto = ttk.Button(btns, text="Instalar automaticamente",
+                          command=lambda: fechar(self._ext_install_auto),
+                          padding=(12, 8))
+        auto.pack(side="left")
+        ttk.Button(btns, text="Passo a passo",
+                   command=lambda: fechar(self._ext_install_guided),
+                   padding=(12, 8)).pack(side="left", padx=8)
+        nao = ttk.Button(btns, text="Agora não",
+                         command=lambda: fechar(self._mark_ext_setup_done),
+                         padding=(12, 8))
+        nao.pack(side="right")
+        dlg.bind("<Escape>", lambda e: fechar(self._mark_ext_setup_done))
+        dlg.protocol("WM_DELETE_WINDOW",
+                     lambda: fechar(self._mark_ext_setup_done))
+        dlg.update_idletasks()
+        # centraliza sobre a janela principal
+        x = self.winfo_rootx() + (self.winfo_width() - dlg.winfo_width()) // 2
+        y = self.winfo_rooty() + (self.winfo_height() - dlg.winfo_height()) // 3
+        dlg.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        dlg.grab_set()
+        auto.focus_set()        # foco no caminho recomendado (teclado)
+
+    def _ext_install_auto(self) -> None:
+        """Automático: CRX3 + update.xml + política (Chrome/Edge)."""
+        self._mark_ext_setup_done()
+        self._status("Instalando a extensão do navegador…")
+        self._ext_busy = True
+        port = self.config_app.api_port
+        data = self.config_app.data_dir
+
+        def work():
+            from minidm import extsetup
+            return extsetup.install_policy(data, api_port=port)
+
+        def done(kind, val):
+            self._ext_busy = False
+            if kind == "err":
+                messagebox.showerror(
+                    "Extensão do navegador",
+                    f"Não deu para instalar automaticamente:\n{val}\n\n"
+                    "Use «Instalar extensão do navegador…» no menu "
+                    "Arquivo e escolha «Passo a passo».", parent=self)
+                return
+            ok = [b for b, r in (val.get("policy_keys") or {}).items()
+                  if r and not str(r).startswith("erro:")]
+            if not ok:
+                messagebox.showwarning(
+                    "Extensão do navegador",
+                    "A política não foi gravada (registro negado).\n"
+                    "Use «Instalar extensão do navegador…» no menu "
+                    "Arquivo e escolha «Passo a passo».", parent=self)
+                return
+            if not val.get("api_running"):
+                messagebox.showwarning(
+                    "Extensão do navegador",
+                    "Política gravada, mas a API local não está "
+                    "rodando — o navegador não consegue baixar o CRX.\n"
+                    "Ligue «API do navegador» na barra e reabra o "
+                    "navegador.", parent=self)
+                return
+            messagebox.showinfo(
+                "Extensão do navegador",
+                "Pronto: política gravada em " + ", ".join(ok) + ".\n"
+                "Feche e abra o navegador — ele baixa a extensão do "
+                "minidm sozinho.", parent=self)
+
+        self._ext_bg(work, done)
+
+    def _ext_install_guided(self) -> None:
+        """Passo a passo: copia o caminho, abre a pasta e mostra as etapas."""
+        self._mark_ext_setup_done()
+        from minidm import extsetup
+        try:
+            rep = extsetup.guided(self.config_app.data_dir)
+        except Exception as e:         # noqa: BLE001 — vira diálogo
+            messagebox.showerror("Extensão do navegador", str(e),
+                                 parent=self)
+            return
+        passos = "\n".join(f"{i}. {s}"
+                           for i, s in enumerate(rep["steps"], 1))
+        messagebox.showinfo(
+            "Extensão do navegador — passo a passo",
+            f"Pasta: {rep['ext_dir']}\n"
+            "(caminho copiado para a área de transferência)\n\n"
+            f"{passos}", parent=self)
 
     # ------------------------------------------------------------ extras
     def _toggle_clipboard(self):

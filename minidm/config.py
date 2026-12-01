@@ -84,6 +84,10 @@ class AppConfig:
     theme: str = "light"             # "light" | "dark" (botão da toolbar)
     notify_sound: bool = True        # "ding" ao concluir (Windows)
     onboarding_done: bool = False    # tela de boas-vindas já mostrada
+    # 1º uso: a oferta de instalar a extensão do navegador já foi feita
+    # (o consentimento fica registrado — não pergunta de novo; o menu
+    # Arquivo → "Instalar extensão do navegador…" reabre a qualquer hora).
+    ext_setup_done: bool = False
     # fechar a janela Some para a bandeja (tray) em vez de sair — como o
     # IDM. Sair de verdade: menu Arquivo → Sair ou o "Sair" da bandeja.
     # Em SO sem bandeja (Linux/macOS) o campo é ignorado e o fechar sai

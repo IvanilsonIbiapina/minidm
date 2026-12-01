@@ -38,7 +38,10 @@ integração com o sistema:
   ganha atalho sem instalador, e o `status` avisa quando o atalho
   aponta para outra instalação);
 * **extensão do navegador instalada por padrão** no primeiro uso
-  (`minidm ext guided` automatizado, com consentimento);
+  (feito: a GUI detecta Chrome/Edge/Brave sem a extensão e oferece —
+  com consentimento — «Instalar automaticamente» (CRX3 + política),
+  «Passo a passo» ou «Agora não»; a escolha fica em `ext_setup_done` e
+  o menu Arquivo → «Instalar extensão do navegador…» reabre o diálogo);
 * **SmartScreen/assinatura**: exe sem assinatura é bloqueado uma vez;
   certificado de código assinatura é caro — manter a instrução no
   LEIA-ME e reavaliar se o projeto crescer.

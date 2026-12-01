@@ -539,6 +539,25 @@ class TestApiDefault(unittest.TestCase):
         self.assertFalse(AppConfig.load(tmp).api_enabled)
 
 
+class TestExtFirstRunFlag(unittest.TestCase):
+    """Consentimento do 1º uso: a oferta da extensão é feita uma vez."""
+
+    def test_oferta_ainda_nao_foi_feita(self):
+        self.assertFalse(AppConfig().ext_setup_done)
+
+    def test_config_antiga_sem_o_campo_nao_foi_ofertada(self):
+        tmp = tempfile.mkdtemp(prefix="minidm-ext-")
+        with open(os.path.join(tmp, "config.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump({"api_port": 9999}, f)
+        self.assertFalse(AppConfig.load(tmp).ext_setup_done)
+
+    def test_consentimento_registrado_sobrevive(self):
+        tmp = tempfile.mkdtemp(prefix="minidm-ext-")
+        AppConfig(data_dir=tmp, ext_setup_done=True).save()
+        self.assertTrue(AppConfig.load(tmp).ext_setup_done)
+
+
 class TestSnapshotThread(unittest.TestCase):
     """A snapshot (lock de arquivo + disco) roda em THREAD — a UI só
     renderiza o cache. Garantia da responsividade: nenhum caminho de

@@ -358,6 +358,29 @@ def _find_ext_in_profile(prefs: dict, ext_id: str, ext_dir: str) -> Optional[dic
     return None
 
 
+def first_run_plan(data_dir: str, ext_dir: str = "") -> dict:
+    """1º uso: vale oferecer a instalação da extensão?
+
+    A varredura é a mesma de ``status()`` (perfis de Chrome/Edge/Brave).
+    A oferta só aparece quando existe navegador compatível presente **e**
+    a extensão ainda não está em nenhum perfil; se já está instalada, o
+    chamador só registra o feito (``offer=False``).
+    """
+    st = status(data_dir, ext_dir=ext_dir)
+    installed = any(p.get("installed")
+                    for b in st["browsers"] for p in b["profiles"])
+    browsers = [b["name"] for b in st["browsers"] if b["present"]]
+    return {
+        "offer": bool(browsers) and not installed,
+        "installed": installed,
+        "browsers": browsers,
+        "ext_dir": st["ext_dir"],
+        "ext_id": st["ext_id"],
+        "key_present": st["key_present"],
+        "api_running": st["api_running"],
+    }
+
+
 def status(data_dir: str, ext_dir: str = "", ext_id: str = "") -> dict:
     """Estado da extensão em todos os navegadores + política + API."""
     ext_dir = os.path.abspath(ext_dir or default_ext_dir())

@@ -222,6 +222,42 @@ class TestStatus(unittest.TestCase):
                          ["Default", "Profile 1"])
 
 
+class TestFirstRun(unittest.TestCase):
+    """Oferta do 1º uso: só com navegador presente e extensão ausente."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.chrome = os.path.join(self.tmp, "Google", "Chrome", "User Data")
+        self.ext_dir = _mk_ext_dir()
+        self._env = mock.patch.dict(os.environ, {"LOCALAPPDATA": self.tmp})
+        self._env.start()
+
+    def tearDown(self):
+        self._env.stop()
+
+    def test_oferece_com_navegador_e_extensao_ausente(self):
+        _mk_profile(self.chrome, "Default", {})
+        plan = E.first_run_plan(tempfile.mkdtemp(), ext_dir=self.ext_dir)
+        self.assertTrue(plan["offer"])
+        self.assertFalse(plan["installed"])
+        self.assertIn("chrome", plan["browsers"])
+
+    def test_nao_oferece_quando_ja_instalada(self):
+        _mk_profile(self.chrome, "Default", {
+            "someunpackedid1234567890abcdef12": {
+                "location": 4, "path": self.ext_dir,
+                "manifest": {"name": "minidm bridge", "version": "2.0"}}})
+        plan = E.first_run_plan(tempfile.mkdtemp(), ext_dir=self.ext_dir)
+        self.assertFalse(plan["offer"])
+        self.assertTrue(plan["installed"])
+
+    def test_nao_oferece_sem_navegador(self):
+        plan = E.first_run_plan(tempfile.mkdtemp(), ext_dir=self.ext_dir)
+        self.assertFalse(plan["offer"])
+        self.assertFalse(plan["installed"])
+        self.assertEqual(plan["browsers"], [])
+
+
 # ============================================================== política
 @unittest.skipUnless(sys.platform == "win32",
                      "política de registro é exclusiva do Windows")
