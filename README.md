@@ -798,6 +798,31 @@ caminho e nome escolhidos pelo usuário; `profile` aplica o perfil
 (preence nome/pasta/args yt-dlp — o `filename` explícito tem prioridade).
 Se a URL tiver DRM, o `/add` responde `400 {ok:false, drm, error}`.
 
+### Quem pode falar com a API (CSRF/DNS rebinding)
+
+Escutar em `127.0.0.1` não basta: **qualquer site aberto no navegador**
+alcança o localhost. Por isso o servidor valida cada pedido *antes* de
+qualquer efeito:
+
+- **`Host`** só `127.0.0.1`, `localhost` ou `[::1]` (com ou sem porta) —
+  um domínio do atacante resolvido para 127.0.0.1 (DNS rebinding) chega
+  com outro `Host` e leva `403`;
+- **`Origin`** só o próprio loopback (`http://127.0.0.1:9742`, webui e
+  WebView do APK) ou uma extensão (`chrome-extension://…`,
+  `moz-extension://…`); página de outro site leva `403` — e nem consegue
+  ler a resposta, porque o `Access-Control-Allow-Origin` devolve apenas a
+  origem permitida (nunca `*`);
+- **`Origin: null`** (iframe sandbox / `data:`) é recusado — é o vetor
+  clássico de CSRF;
+- **sem `Origin`** (curl, CLI, `minidm serve`, download do CRX pela
+  política do Chrome) continua funcionando: quem não manda `Origin` é
+  cliente local, não página;
+- `Sec-Fetch-Site: cross-site` sem `Origin` (form antigo) também é
+  recusado.
+
+Os testes ficam em `tests/test_api_security.py` (regras + pedidos reais:
+`POST /add` de site externo não enfileira nada).
+
 ## Como funciona
 
 1. **Sonda** (`HEAD`/`Range 0-0`): tamanho, `Accept-Ranges`, `ETag`/`Last-Modified`.
@@ -865,7 +890,7 @@ minidm/
   dashboard.py   TUI (rich)
   daemon.py      scheduler + clipboard + API
   browser_ext/   extensão MV3 (captura + Salvar como + perfil + API)
-tests/           727 testes (engine, stream, mídia, DRM, yt-dlp (CLI + runner + downloader in-process), integrações yt-dlp A–F, perfis/templates de nome (ponto no título × extensão), categorias (incl. pasta Torrents), deps (incl. runtime JS e ffmpeg do APK + auto_delegate sem yt-dlp em magnet), fila multi-processo + reorder + gate de concorrência ao vivo, nome em paralelo (before_dl + resolve em segundo plano), mux, HLS ao vivo, FTP/SFTP, torrent (aria2 RPC + watchdog de metadados + params do addTorrent/magnet byte a byte + lista de arquivos e aviso dn≠info.name + seguimento do followedBy do magnet + espaço em disco + retry de RPC), spotify (metadados embed/oEmbed + match por duração + recusa DRM em todas as entradas), API (incl. /open + /browse + /task + /config atômico + /ext), GUI/ETA/progresso/tema/DnD/player/snapshot em thread/seletor de pastas, extensão do navegador + conteúdo do popup (caixa em cima/qualidade) + guia 1º uso (X-MiniDM-Ext) + oferta de instalação no 1º uso (ext_setup_done), autostart (registro/XDG), atalhos no Menu Iniciar (PowerShell COM/XDG), modo portable (portable.flag → ./data), share ACTION_SEND, webui (qualidade/destino/busca/interações da fila/configurações/guia da extensão), Android (SAF/ponte Java + tray/pub))
+tests/           746 testes (engine, stream, mídia, DRM, yt-dlp (CLI + runner + downloader in-process), integrações yt-dlp A–F, perfis/templates de nome (ponto no título × extensão), categorias (incl. pasta Torrents), deps (incl. runtime JS e ffmpeg do APK + auto_delegate sem yt-dlp em magnet), fila multi-processo + reorder + gate de concorrência ao vivo, nome em paralelo (before_dl + resolve em segundo plano), mux, HLS ao vivo, FTP/SFTP, torrent (aria2 RPC + watchdog de metadados + params do addTorrent/magnet byte a byte + lista de arquivos e aviso dn≠info.name + seguimento do followedBy do magnet + espaço em disco + retry de RPC), spotify (metadados embed/oEmbed + match por duração + recusa DRM em todas as entradas), API (incl. /open + /browse + /task + /config atômico + /ext + segurança Origin/Host contra CSRF/rebinding), GUI/ETA/progresso/tema/DnD/player/snapshot em thread/seletor de pastas, extensão do navegador + conteúdo do popup (caixa em cima/qualidade) + guia 1º uso (X-MiniDM-Ext) + oferta de instalação no 1º uso (ext_setup_done), autostart (registro/XDG), atalhos no Menu Iniciar (PowerShell COM/XDG), modo portable (portable.flag → ./data), share ACTION_SEND, webui (qualidade/destino/busca/interações da fila/configurações/guia da extensão), Android (SAF/ponte Java + tray/pub))
 e2e_mux_real.py  E2E real do mux (ffmpeg gera a mídia e mescla)
 e2e_live_real.py E2E real do HLS ao vivo (playlist que cresce + mux ao vivo)
 e2e_ftp_real.py  E2E real de FTP/SFTP (scheduler -> engine remota -> retry 550)

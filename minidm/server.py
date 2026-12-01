@@ -18,6 +18,11 @@ Endpoints:
     POST /media/analyze {url,...} -> lista qualidades de vídeo (HLS/DASH/dir.)
     GET  /update.xml              -> manifest da extensão (política forcelist)
     GET  /minidm.crx              -> pacote CRX3 assinado da extensão
+
+Segurança (CSRF/DNS rebinding): todo pedido passa por `_guard()` — `Host`
+só loopback e `Origin` só loopback ou extensão do navegador (pedido sem
+`Origin`, como curl/CLI, passa). O CORS devolve apenas a origem permitida,
+nunca `*`.
 """
 
 from __future__ import annotations
@@ -329,13 +334,88 @@ def _resolve_name_bg(app: App, task_id: str, url: str, *,
         pass                            # conforto: before_dl/_finalize resolve
 
 
+# ------------------------------------------------------- segurança (CORS)
+# A API escuta só em 127.0.0.1, mas isso NÃO basta: qualquer site aberto no
+# navegador pode falar com o localhost (CSRF) e um domínio do atacante pode
+# resolver p/ 127.0.0.1 (DNS rebinding). As duas defesas abaixo são
+# verificadas no servidor, antes de qualquer efeito:
+#
+# * ``Host`` só loopback (rebinding manda o domínio do atacante);
+# * ``Origin`` só do próprio loopback (webui/WebView do APK) ou de uma
+#   extensão do navegador — página web nenhuma pode forjar esse header.
+#
+# Pedidos SEM ``Origin`` (curl, CLI, WebView, política do Chrome) passam:
+# quem não manda Origin é cliente local, não página. ``Origin: null``
+# (iframe sandbox/data:) é recusado — é o vetor clássico de CSRF.
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_EXT_SCHEMES = ("chrome-extension://", "moz-extension://",
+                "safari-web-extension://")
+
+
+def host_allowed(host: str) -> bool:
+    """``Host`` de loopback? (bloqueia DNS rebinding)."""
+    h = (host or "").strip().lower()
+    if not h:
+        return True                      # HTTP/1.0 sem Host (cliente local)
+    if h.startswith("["):                # [::1]:9742
+        name = h[1:h.index("]")] if "]" in h else h[1:]
+    elif h.count(":") == 1:              # 127.0.0.1:9742 / localhost:9742
+        name = h.rsplit(":", 1)[0]
+    else:
+        name = h
+    return name in _LOOPBACK_HOSTS
+
+
+def origin_allowed(origin: str) -> bool:
+    """``Origin`` aceitável? (same-origin do loopback ou extensão)."""
+    o = (origin or "").strip().lower()
+    if not o:
+        return True                      # cliente local (curl/CLI/WebView)
+    if o == "null":
+        return False                     # iframe sandbox / data:
+    if o.startswith(_EXT_SCHEMES):
+        return True                      # extensão do navegador
+    try:
+        u = urlparse(o)
+    except ValueError:
+        return False
+    return (u.scheme in ("http", "https")
+            and (u.hostname or "") in _LOOPBACK_HOSTS)
+
+
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         # ------------------------------------------------------------ plumbing
+        def _guard(self) -> bool:
+            """Recusa CSRF/DNS rebinding antes de qualquer efeito."""
+            if not host_allowed(self.headers.get("Host", "")):
+                self._json({"error": "host não permitido — use "
+                                     "127.0.0.1/localhost"}, 403)
+                return False
+            origin = self.headers.get("Origin", "")
+            if not origin_allowed(origin):
+                self._json({"error": "origem não permitida"}, 403)
+                return False
+            # página de outro site sem Origin (form antigo) também cai
+            if (not origin.strip()
+                    and self.headers.get("Sec-Fetch-Site", "").strip().lower()
+                    == "cross-site"):
+                self._json({"error": "requisição entre sites bloqueada"}, 403)
+                return False
+            return True
+
         def _cors(self):
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            # devolve SÓ a origem permitida (nunca `*`): uma página de
+            # outro site não consegue nem LER a resposta
+            origin = (self.headers.get("Origin", "") or "").strip()
+            if origin and origin_allowed(origin):
+                self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods",
+                             "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers",
+                             "Content-Type, X-MiniDM-Ext")
+            self.send_header("Access-Control-Max-Age", "600")
 
         def _json(self, obj, status=200):
             body = json.dumps(obj).encode("utf-8")
@@ -394,11 +474,15 @@ def make_handler(app: App):
 
         # ------------------------------------------------------------- verbos
         def do_OPTIONS(self):
+            if not self._guard():
+                return
             self.send_response(204)
             self._cors()
             self.end_headers()
 
         def do_GET(self):
+            if not self._guard():
+                return
             path = urlparse(self.path).path
             _note_ext(app, self.headers)   # X-MiniDM-Ext da extensão
             if path == "/status":
@@ -524,6 +608,8 @@ def make_handler(app: App):
                 self._json({"error": "not found"}, 404)
 
         def do_POST(self):
+            if not self._guard():
+                return
             path = urlparse(self.path).path
             _note_ext(app, self.headers)   # X-MiniDM-Ext da extensão
             try:
