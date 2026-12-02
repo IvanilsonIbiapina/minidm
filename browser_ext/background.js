@@ -5,8 +5,10 @@
 // deixa o popup mostrar as qualidades (via POST /media/analyze do minidm).
 //
 // Requer `python -m minidm serve` (ou a GUI com "API do navegador" marcada).
+// A porta vem das opções da extensão (`common.js` -> chrome.storage.sync).
 
-const API = "http://127.0.0.1:9742";
+importScripts("common.js");
+
 const MAX_PER_TAB = 60;          // guarda no máximo N itens por aba
 
 // todas as chamadas carregam a versão p/ a API marcar "extensão vista"
@@ -19,19 +21,28 @@ const MEDIA_MIME = /(video\/|audio\/|application\/vnd\.apple\.mpegurl|applicatio
 
 // ------------------------------------------------------------- contexto
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
-    id: "send-to-minidm",
-    title: "Enviar para o minidm",
-    contexts: ["link", "page"],
-  });
-  chrome.contextMenus.create({
-    id: "download-video",
-    title: "Baixar vídeo desta página com o minidm",
-    contexts: ["page", "video"],
-  });
   // instalou (carregar expandida ou política): avisa a API na hora — o
   // guia de primeiro uso da webui some ao verificar (ext_seen.json)
   probeApi();
+  // recria do zero: em update o worker roda de novo e ids repetidos
+  // fariam o Chrome logar "duplicate id"
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: "send-to-minidm",
+      title: "Enviar para o minidm",
+      contexts: ["link", "page"],
+    });
+    chrome.contextMenus.create({
+      id: "download-video",
+      title: "Baixar vídeo desta página com o minidm",
+      contexts: ["page", "video"],
+    });
+    chrome.contextMenus.create({
+      id: "minidm-options",
+      title: "Opções do minidm…",
+      contexts: ["action"],
+    });
+  });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -45,6 +56,9 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   } else if (info.menuItemId === "download-video") {
     // abre o popup mostrando o que foi capturado nesta aba
     if (tab) chrome.action.openPopup();
+  } else if (info.menuItemId === "minidm-options") {
+    // mesma página de opções do botão direito no ícone / detalhes
+    chrome.runtime.openOptionsPage();
   }
 });
 
@@ -155,7 +169,10 @@ async function record(tabId, item) {
     if (items.length > MAX_PER_TAB) items.shift();
   }
   await chrome.storage.session.set({ [key]: items });
-  // badge discreto no ícone mostrando quantos vídeos a aba tem
+  // badge discreto no ícone mostrando quantos vídeos a aba tem (opção
+  // `badge` da página de opções; desligada, nem tenta desenhar)
+  const st = await dmSettings();
+  if (!st.badge) return;
   try {
     await chrome.action.setBadgeText({ tabId, text: String(items.length) });
     await chrome.action.setBadgeBackgroundColor({ tabId, color: "#0a7bd8" });
@@ -176,7 +193,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // ------------------------------------------------------------- API minidm
 async function probeApi() {
   try {
-    const r = await fetch(`${API}/status`, { method: "GET",
+    const api = await dmApiBase();       // porta das opções (nunca fixa)
+    const r = await fetch(`${api}/status`, { method: "GET",
                                              headers: EXT_HDR });
     return r.ok;
   } catch (e) {
@@ -197,7 +215,8 @@ async function cookiesFor(url) {
 async function analyze({ url, referer, page_title, ytdlp }) {
   const cookie = await cookiesFor(url);
   try {
-    const r = await fetch(`${API}/media/analyze`, {
+    const api = await dmApiBase();
+    const r = await fetch(`${api}/media/analyze`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...EXT_HDR },
       body: JSON.stringify({
@@ -218,7 +237,8 @@ async function analyze({ url, referer, page_title, ytdlp }) {
 async function downloadItem(payload) {
   const cookie = await cookiesFor(payload.url);
   try {
-    const r = await fetch(`${API}/add`, {
+    const api = await dmApiBase();
+    const r = await fetch(`${api}/add`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...EXT_HDR },
       body: JSON.stringify({
@@ -245,11 +265,15 @@ async function send(payload) {
 }
 
 function notify(title, message) {
-  chrome.notifications.create({
-    type: "basic",
-    iconUrl: "icon.png",
-    title: `minidm — ${title}`,
-    message: String(message).slice(0, 180),
+  // opção `notifications` da página de opções (padrão: ligada)
+  dmSettings().then((st) => {
+    if (!st.notifications) return;
+    chrome.notifications.create({
+      type: "basic",
+      iconUrl: "icon.png",
+      title: `minidm — ${title}`,
+      message: String(message).slice(0, 180),
+    });
   });
 }
 

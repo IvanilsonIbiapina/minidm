@@ -39,6 +39,11 @@ menu  Arquivo -> "Instalar extensão do navegador…". No executável
 único a pasta fica em  ~/.minidm/browser_ext  (ou ./data/browser_ext
 no portable) — o %TEMP% do onefile some ao fechar.
 
+Opções da extensão (botão ⚙ do painel ou botão direito no ícone):
+porta da API local (Testar conexão), contador no ícone, notificações
+e "assumir downloads do navegador" (em breve). Se você mudou a porta
+nas configurações do minidm, informe a mesma porta nas opções.
+
 LINHA DE COMANDO (minidm.exe / minidm)
 ---------------------------------------
    minidm --help          ajuda

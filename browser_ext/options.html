@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minidm — opções</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    max-width: 620px;
+    margin: 0 auto;
+    padding: 0 0 32px;
+    font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 16px 20px;
+    background: #0a7bd8; color: #fff;
+  }
+  header .title { font-weight: 600; font-size: 16px; flex: 1; }
+  header .ver { font-size: 12px; opacity: .85; }
+  main { padding: 20px; }
+  section {
+    border: 1px solid rgba(128,128,128,.35);
+    border-radius: 8px;
+    padding: 16px 18px;
+    margin-bottom: 16px;
+  }
+  h2 { font-size: 14px; margin: 0 0 4px; }
+  .hint { font-size: 12px; opacity: .75; margin: 0 0 12px; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+  .row > label:first-child { min-width: 190px; }
+  input[type="number"] {
+    font: inherit; width: 110px; padding: 8px 10px;
+    min-height: 36px;
+    border: 1px solid rgba(128,128,128,.6); border-radius: 6px;
+    background: transparent; color: inherit;
+  }
+  input[type="checkbox"] { width: 18px; height: 18px; accent-color: #0a7bd8; }
+  button {
+    font: inherit; min-height: 36px; padding: 8px 14px;
+    border: 0; border-radius: 6px;
+    background: #0a7bd8; color: #fff; cursor: pointer;
+  }
+  button:hover { background: #0866b5; }
+  button.secondary { background: rgba(128,128,128,.22); color: inherit; }
+  button.secondary:hover { background: rgba(128,128,128,.32); }
+  button:disabled { opacity: .55; cursor: default; }
+  button:focus-visible, input:focus-visible {
+    outline: 3px solid #0a7bd8; outline-offset: 2px;
+  }
+  code {
+    font-family: Consolas, monospace; font-size: 12px;
+    background: rgba(128,128,128,.18); padding: 1px 4px; border-radius: 3px;
+  }
+  .status { font-size: 13px; min-height: 20px; }
+  .status.ok { color: #1f8b3b; }
+  .status.error { color: #c62828; }
+  .status.info { opacity: .8; }
+  .soon { font-size: 12px; opacity: .65; }
+  footer { padding: 0 20px; font-size: 12px; opacity: .7; }
+  footer a { color: #0a7bd8; }
+</style>
+</head>
+<body>
+<header>
+  <span class="title">minidm — opções da extensão</span>
+  <span class="ver" id="ver"></span>
+</header>
+
+<main>
+  <section>
+    <h2>Conexão com o minidm</h2>
+    <p class="hint">
+      A extensão fala com a API local do minidm. Deixe a
+      <strong>API do navegador</strong> ligada na janela do minidm (vem
+      ligada por padrão) ou rode <code>minidm serve</code>. Se você mudou a
+      porta nas configurações, informe a mesma aqui.
+    </p>
+    <div class="row">
+      <label for="apiPort">Porta da API local</label>
+      <input id="apiPort" type="number" min="1" max="65535" step="1"
+             inputmode="numeric" value="9742">
+    </div>
+    <div class="row">
+      <button id="testBtn" class="secondary" type="button">Testar conexão</button>
+      <span id="testStatus" class="status info" role="status"
+            aria-live="polite"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Captura</h2>
+    <p class="hint">O que a extensão faz ao detectar/enviar mídia.</p>
+    <div class="row">
+      <label for="badge">Contador no ícone</label>
+      <input id="badge" type="checkbox" checked>
+      <span class="soon">quantas mídias a aba tem</span>
+    </div>
+    <div class="row">
+      <label for="notifications">Notificações</label>
+      <input id="notifications" type="checkbox" checked>
+      <span class="soon">avisa quando o download entra na fila</span>
+    </div>
+    <div class="row">
+      <label for="takeover">Assumir downloads do navegador</label>
+      <input id="takeover" type="checkbox" disabled>
+      <span class="soon">em breve — o link vem direto para o minidm</span>
+    </div>
+  </section>
+
+  <div class="row">
+    <button id="saveBtn" type="button">Salvar</button>
+    <button id="resetBtn" class="secondary" type="button">Restaurar padrões</button>
+    <span id="saveStatus" class="status info" role="status"
+          aria-live="polite"></span>
+  </div>
+</main>
+
+<footer>
+  Sem permissões de DRM: o minidm detecta conteúdo protegido e recusa.
+  <a href="https://github.com/IvanilsonIbiapina/minidm" target="_blank"
+     rel="noreferrer">projeto no GitHub</a>
+</footer>
+
+<script src="common.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

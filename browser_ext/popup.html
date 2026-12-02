@@ -44,6 +44,12 @@
   button:hover { background: #0866b5; }
   button.secondary { background: rgba(128,128,128,.25); color: inherit; }
   button:disabled { opacity: .5; cursor: default; }
+  button.icon {
+    background: transparent; color: #fff; font-size: 16px;
+    min-width: 36px; min-height: 36px; padding: 0 6px; line-height: 1;
+  }
+  button.icon:hover { background: rgba(255,255,255,.18); }
+  button.icon:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
   select { font: inherit; max-width: 220px; }
   input {
     font: inherit; flex: 1; min-width: 0; padding: 3px 6px;
@@ -78,12 +84,15 @@
   <span class="title">minidm — vídeos detectados</span>
   <span id="status">verificando…</span>
   <span id="apiDot"></span>
+  <button id="optsBtn" class="icon" type="button"
+          title="Opções da extensão" aria-label="Opções da extensão">⚙</button>
 </header>
 <main>
   <div id="pageDl" class="hidden"></div>
   <div id="list"><div class="empty">Carregando…</div></div>
 </main>
-<footer>API: <code>127.0.0.1:9742</code> — inicie com <code>python -m minidm serve</code> ou a GUI</footer>
+<footer id="apiInfo">API: <code>127.0.0.1:9742</code> — inicie com <code>python -m minidm serve</code> ou a GUI</footer>
+<script src="common.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

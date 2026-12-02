@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "minidm bridge",
-  "version": "2.0",
-  "description": "Captura vídeos da página e envia links para o minidm (API local em 127.0.0.1:9742).",
+  "version": "2.1",
+  "description": "Captura vídeos da página e envia links para o minidm (API local em 127.0.0.1, porta configurável).",
   "permissions": [
     "contextMenus",
     "notifications",
@@ -14,9 +14,14 @@
     "cookies"
   ],
   "host_permissions": [
-    "http://127.0.0.1:9742/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*",
     "<all_urls>"
   ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
   "background": {
     "service_worker": "background.js"
   },

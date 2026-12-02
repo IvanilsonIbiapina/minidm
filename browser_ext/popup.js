@@ -30,8 +30,8 @@ let _profilesCache = null;
 async function _profiles() {
   if (_profilesCache) return _profilesCache;
   try {
-    const r = await fetch("http://127.0.0.1:9742/profiles",
-                          { headers: EXT_HDR });
+    const api = await dmApiBase();
+    const r = await fetch(`${api}/profiles`, { headers: EXT_HDR });
     const d = await r.json();
     _profilesCache = (d && d.profiles ? d.profiles : []).map((p) => p.name);
   } catch (e) {
@@ -45,8 +45,8 @@ let _catCache = null;
 async function _categories() {
   if (_catCache) return _catCache;
   try {
-    const r = await fetch("http://127.0.0.1:9742/categories",
-                          { headers: EXT_HDR });
+    const api = await dmApiBase();
+    const r = await fetch(`${api}/categories`, { headers: EXT_HDR });
     _catCache = await r.json();
   } catch (e) {
     _catCache = null;
@@ -110,6 +110,17 @@ async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   currentTab = tab || null;
   pageTitle = (tab && tab.title) || "";
+
+  // rodapé mostra a porta REAL (opções da extensão), não uma fixa
+  const settings = await dmSettings();
+  const port = dmPort(settings);
+  $("#apiInfo").textContent =
+    `API: 127.0.0.1:${port} — inicie com ` +
+    "`python -m minidm serve` ou a GUI";
+  $("#optsBtn").addEventListener("click", () => {
+    chrome.runtime.openOptionsPage();
+    window.close();
+  });
 
   const { up } = await chrome.runtime.sendMessage({ type: "ping" });
   const dot = $("#apiDot");
