@@ -26,6 +26,7 @@ from minidm.downloader import DownloadError
 from minidm.meta import Task, TaskState
 from minidm.stream import make_downloader
 from minidm.torrent import (TorrentDownloader, _magnet_dn, is_torrent_url,
+                            normalize_select, select_spec, selected_bytes,
                             torrent_name)
 
 
@@ -96,6 +97,8 @@ class FakeAria(TorrentDownloader):
             return st
         if method in ("aria2.forceRemove", "aria2.shutdown"):
             return None
+        if method == "aria2.changeOption":
+            return "OK"
         raise AssertionError(f"RPC inesperado: {method}")
 
 
@@ -135,6 +138,38 @@ class TestUrls(unittest.TestCase):
         self.assertEqual(_magnet_dn("http://ex.com/filme.torrent"), "")
         self.assertEqual(_magnet_dn("magnetismo?dn=X"), "")   # sem "magnet:"
         self.assertEqual(_magnet_dn(""), "")
+
+
+class TestSelecaoDeArquivos(unittest.TestCase):
+    """`select-file` do aria2: índices 1-based, "1-3,5" (como no RPC)."""
+
+    def test_spec_ida_e_volta(self):
+        for idx in ([], [1], [1, 2, 3], [1, 3, 5], [2, 4, 5, 6, 9]):
+            self.assertEqual(normalize_select(select_spec(idx)), idx)
+
+    def test_spec_compacta(self):
+        self.assertEqual(select_spec([1, 2, 3, 5, 8, 9]), "1-3,5,8-9")
+        self.assertEqual(select_spec([4]), "4")
+        self.assertEqual(select_spec([]), "")
+
+    def test_entradas_estranhas_sao_ignoradas(self):
+        self.assertEqual(normalize_select(None), [])
+        self.assertEqual(normalize_select(""), [])
+        self.assertEqual(normalize_select(" 1, 3-4 "), [1, 3, 4])
+        self.assertEqual(normalize_select(["2", "4"]), [2, 4])
+        self.assertEqual(normalize_select([3, 3, 1, 2]), [1, 2, 3])
+        # 0/negativo/não-numérico não viram "todos" por acidente
+        self.assertEqual(normalize_select([0, -1, "x"]), [])
+        self.assertEqual(normalize_select("1-3,abc,9"), [1, 2, 3, 9])
+
+    def test_bytes_do_selecionado(self):
+        files = [{"path": "a", "bytes": 10}, {"path": "b", "bytes": 20},
+                 {"path": "c", "bytes": 30}]
+        self.assertEqual(selected_bytes(files, []), 60)      # tudo
+        self.assertEqual(selected_bytes(files, [2]), 20)
+        self.assertEqual(selected_bytes(files, [1, 3]), 40)
+        self.assertEqual(selected_bytes(files, [9]), 0)      # fora da lista
+        self.assertEqual(selected_bytes(None, [1]), 0)
 
 
 class TestDeps(unittest.TestCase):
@@ -259,6 +294,68 @@ class TestRunner(unittest.TestCase):
             self.assertEqual(dl._add(), "gid-1")
         self.assertEqual(dl.rpc_params[-1],
                          ("aria2.addTorrent", ["YWJjZA==", []]))
+
+    def test_add_torrent_com_selecao_passa_select_file(self):
+        """`.torrent` já tem metadados: a seleção vai nas opções do add
+        (só quando há seleção — o caminho sem seleção não muda)."""
+        task = Task(url="http://ex.com/a.torrent", dest_dir=self.tmp,
+                    filename="a.torrent", kind="torrent", select=[2, 3, 5])
+        dl = FakeAria(task)
+        with mock.patch.object(FakeAria, "_torrent_bytes",
+                               return_value="YWJjZA=="):
+            self.assertEqual(dl._add(), "gid-1")
+        self.assertEqual(
+            dl.rpc_params[-1],
+            ("aria2.addTorrent",
+             ["YWJjZA==", [], {"select-file": "2-3,5"}]))
+
+    def test_magnet_aplica_a_selecao_depois_dos_metadados(self):
+        """Em magnet os arquivos não existem no add: o `select-file` vai
+        por `changeOption` quando o info.name/total chegam."""
+        task = Task(url="magnet:?xt=urn:btih:" + "ab" * 20,
+                    dest_dir=self.tmp, filename="t", kind="torrent",
+                    select=[2])
+        files = [{"path": os.path.join(self.tmp, "a.mkv")},
+                 {"path": os.path.join(self.tmp, "b.srt")}]
+        seq = [{"status": "active", "completedLength": "10",
+                "totalLength": "100", "downloadSpeed": "5",
+                "bittorrent": {"info": {"name": "Pacote"}}},
+               {"status": "complete", "completedLength": "100",
+                "totalLength": "100", "downloadSpeed": "0"}]
+        dl = FakeAria(task, seq=seq, files_rpc=files)
+        dl._gid = "gid-1"
+        dl._watch()
+        self.assertIn(("aria2.changeOption",
+                       ["gid-1", {"select-file": "2"}]), dl.rpc_params)
+
+    def test_load_files_marca_selecionados(self):
+        task = Task(url="magnet:?xt=urn:btih:" + "ab" * 20,
+                    dest_dir=self.tmp, filename="t", kind="torrent",
+                    select=[2])
+        dl = FakeAria(task, files_rpc=[
+            {"path": os.path.join(self.tmp, "a.mkv")},
+            {"path": os.path.join(self.tmp, "b.srt")}])
+        dl._gid = "gid-1"
+        self.assertEqual([f["selected"] for f in dl._load_files()],
+                         [False, True])
+
+    def test_set_selection_ao_vivo_aplica_na_hora(self):
+        task = Task(url="magnet:?xt=urn:btih:" + "ab" * 20,
+                    dest_dir=self.tmp, filename="t", kind="torrent")
+        dl = FakeAria(task)
+        dl._gid = "gid-1"
+        dl._files = [{"path": "a", "bytes": 10},
+                     {"path": "b", "bytes": 20}]
+        self.assertEqual(dl.set_selection([2]), [2])
+        self.assertEqual(task.select, [2])
+        self.assertEqual(dl.rpc_params[-1],
+                         ("aria2.changeOption",
+                          ["gid-1", {"select-file": "2"}]))
+        # limpar a seleção = todos os arquivos ("1-N")
+        self.assertEqual(dl.set_selection([]), [])
+        self.assertEqual(dl.rpc_params[-1],
+                         ("aria2.changeOption",
+                          ["gid-1", {"select-file": "1-2"}]))
 
     def test_rpc_prepoe_o_token_uma_vez_so(self):
         """O payload real leva [token, …params] com o token exatamente
@@ -717,9 +814,9 @@ class TestApiAddTorrent(unittest.TestCase):
         cls.api.server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def _post(self, obj):
+    def _post(self, obj, path="/add"):
         req = urllib.request.Request(
-            self.base + "/add", data=json.dumps(obj).encode("utf-8"),
+            self.base + path, data=json.dumps(obj).encode("utf-8"),
             headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req) as r:
@@ -753,6 +850,56 @@ class TestApiAddTorrent(unittest.TestCase):
                if t["id"] == data["id"]]
         self.assertEqual(row[0]["kind"], "torrent")
         self.assertEqual(row[0]["effective_category"], "Torrents")
+
+    def test_add_aceita_selecao_de_arquivos(self):
+        magnet = "magnet:?xt=urn:btih:" + "e" * 40
+        with mock.patch("minidm.deps.aria2_available", return_value=True):
+            status, data = self._post({"url": magnet, "start": False,
+                                       "select": [2, 4]})
+        self.assertEqual(status, 201)
+        self.assertEqual(data["select"], [2, 4])
+        task = self._get(f"/task?id={data['id']}")
+        self.assertEqual(task["select"], [2, 4])
+
+    def test_add_recusa_selecao_invalida(self):
+        with mock.patch("minidm.deps.aria2_available", return_value=True):
+            status, data = self._post(
+                {"url": "magnet:?xt=urn:btih:" + "f" * 40,
+                 "start": False, "select": [0, -1]})
+        self.assertEqual(status, 400)
+        self.assertIn("select", data["error"])
+
+    def test_task_select_troca_e_limpa(self):
+        magnet = "magnet:?xt=urn:btih:" + "9" * 40
+        with mock.patch("minidm.deps.aria2_available", return_value=True):
+            _status, data = self._post({"url": magnet, "start": False})
+            status, out = self._post(
+                {"id": data["id"], "select": "1-3,5"}, "/task/select")
+        self.assertEqual(status, 200)
+        self.assertEqual(out["select"], [1, 2, 3, 5])
+        row = next(t for t in self._get("/status")["tasks"]
+                   if t["id"] == data["id"])
+        self.assertEqual(row["select"], [1, 2, 3, 5])
+        # [] = todos (o padrão do aria2)
+        with mock.patch("minidm.deps.aria2_available", return_value=True):
+            status, out = self._post({"id": data["id"], "select": []},
+                                     "/task/select")
+        self.assertEqual(status, 200)
+        self.assertEqual(out["select"], [])
+
+    def test_task_select_recusa_indices_invalidos(self):
+        magnet = "magnet:?xt=urn:btih:" + "8" * 40
+        with mock.patch("minidm.deps.aria2_available", return_value=True):
+            _status, data = self._post({"url": magnet, "start": False})
+            status, out = self._post(
+                {"id": data["id"], "select": [0, "x"]}, "/task/select")
+        self.assertEqual(status, 400)
+        self.assertIn("select", out["error"])
+
+    def test_task_select_id_desconhecido_404(self):
+        status, out = self._post({"id": "nope", "select": [1]},
+                                 "/task/select")
+        self.assertEqual(status, 404)
 
     def test_ftp_com_extensao_torrent_nao_passa(self):
         # ftp .torrent: fora do conjunto aceito (http/https/magnet)

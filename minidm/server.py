@@ -655,6 +655,9 @@ def make_handler(app: App):
                     return
                 order = app.store.reorder(ids)
                 self._json({"ok": True, "order": order})
+            elif path == "/task/select":
+                # torrent: arquivos marcados (select-file do aria2)
+                self._select_files(payload)
             else:
                 self._json({"error": "not found"}, 404)
 
@@ -943,18 +946,29 @@ def make_handler(app: App):
             if not payload.get("dir"):
                 dest_dir = ensure_folder(category_folder(cat, app.config))
             filename = payload.get("filename") or torrent_name(url)
+            from minidm.torrent import normalize_select
+
+            raw_select = payload.get("select", [])
+            if raw_select is None:
+                raw_select = []
+            selecao = normalize_select(raw_select)
+            if raw_select not in ([], "", None) and not selecao:
+                self._json({"error": "select inválido: use índices 1-based "
+                                     "(ex.: [1, 3] ou \"1-3,5\")"}, 400)
+                return
             task = Task(
                 url=url, dest_dir=dest_dir, filename=filename,
                 state=TaskState.QUEUED, kind="torrent",
                 category=category,
                 page_title=payload.get("page_title", ""),
+                select=selecao,
             )
             app.store.add(task)
             if payload.get("start", True):
                 app.scheduler.submit([task.id])
             self._json({"ok": True, "id": task.id, "kind": "torrent",
                         "filename": task.filename, "dir": task.dest_dir,
-                        "profile": None}, 201)
+                        "profile": None, "select": selecao}, 201)
 
         # ------------------------------------------------------ /add playlist
         def _add_playlist(self, payload, url):
@@ -1009,6 +1023,35 @@ def make_handler(app: App):
             self._json(result, 200 if result.get("ok") else 400)
 
         # ------------------------------------------------------------ /open
+        # ------------------------------------------------------ /task/select
+        def _select_files(self, payload):
+            """Torrent: marca os arquivos a baixar (1-based, "" = todos).
+
+            Seleção que não sobra nada (índices 0/negativos/lixo) é
+            RECUSADA: no aria2 um `select-file` vazio significa "todos",
+            então aceitar em silêncio baixaria o pacote inteiro.
+            """
+            from minidm.torrent import normalize_select
+
+            tid = str(payload.get("id") or "")
+            if not tid:
+                self._json({"error": "id obrigatório"}, 400)
+                return
+            raw = payload.get("select", [])
+            if raw is None:
+                raw = []
+            sel = normalize_select(raw)
+            if raw not in ([], "", None) and not sel:
+                self._json({"error": "select inválido: use índices 1-based "
+                                     "(ex.: [1, 3] ou \"1-3,5\")"}, 400)
+                return
+            out = app.scheduler.select_torrent_files(tid, sel)
+            if out is None:
+                self._json({"error": "tarefa não encontrada (ou não é "
+                                     "torrent)"}, 404)
+                return
+            self._json({"ok": True, "select": out})
+
         def _open_task(self, payload):
             """Abre a pasta ou o arquivo da tarefa (menu/⋯ da webui).
 

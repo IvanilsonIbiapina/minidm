@@ -137,6 +137,39 @@ class Scheduler:
                     t.state = TaskState.PAUSED
             self.store.save()
 
+    def select_torrent_files(self, task_id: str, indexes):
+        """Escolhe os arquivos de um torrent (select-file do aria2).
+
+        Devolve a seleção normalizada ([] = todos) ou ``None`` quando a
+        tarefa não existe/não é torrent. Vale na hora se o download já
+        está ativo; senão fica na task e o `TorrentDownloader` aplica no
+        add (ou depois dos metadados, no caso de magnet).
+        """
+        from minidm.torrent import normalize_select
+
+        with self._cv:
+            t = self.store.get(task_id)
+            if t is None:
+                return None
+            eh_torrent = (t.kind == "torrent"
+                          or (t.url or "").lower().startswith("magnet:"))
+            if not eh_torrent:
+                return None
+            sel = normalize_select(indexes)
+            t.select = sel
+            try:
+                t.save_meta()
+            except OSError:
+                pass
+            dl = self._active.get(task_id)
+        apply = getattr(dl, "set_selection", None)
+        if apply is not None:
+            try:
+                apply(sel)
+            except Exception:
+                pass          # seleção fica salva p/ a próxima execução
+        return sel
+
     def remove(self, task_id: str, delete_files: bool = False) -> bool:
         self.pause(task_id)
         # espera o worker soltar a tarefa (ou desiste após 10 s)
@@ -219,6 +252,9 @@ class Scheduler:
                 # `dn=` do magnet promete nome que o torrent não entrega
                 "files": st.get("files"),
                 "warn": st.get("warn") or "",
+                # torrent: arquivos marcados (1-based; vazio = todos)
+                "select": list(t.select) if isinstance(
+                    t.select, (list, tuple)) else [],
             })
         return rows
 

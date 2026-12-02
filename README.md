@@ -34,7 +34,7 @@ porém com código próprio e sem qualquer mecanismo de licenciamento.
 | **Download de stream HLS/DASH** | `media <url>` — segmentos `.ts`/`.m4s` em paralelo, concatena e decifra AES-128 |
 | **HLS ao vivo** (playlist sem `#EXT-X-ENDLIST`) | a engine re-busca a playlist no período do `#EXT-X-TARGETDURATION` até o `ENDLIST`/limite de duração; pausa/retoma salva; segmento que sai da janela vira `lost`, não erro |
 | **Download FTP/SFTP** | `add ftp://…` / `add sftp://…` — mesma engine segmentada (retomada, retry, mirrors, throttle); FTP é nativo, SFTP precisa de `pip install paramiko` |
-| **Torrents (magnet/.torrent)** | `add "magnet:?xt=…"` (CLI, webui e GUI — o diálogo, Ctrl+V e soltar aceitam magnet) — delega ao **aria2 externo** (JSON-RPC local com token, só 127.0.0.1); `--seed-time=0`, pausa preserva o parcial, sem aria2 o `/add` recusa com a instrução de instalação; **lista de arquivos do pacote** na webui (chip "N arquivos" + nas propriedades) e **aviso quando o `dn=` do magnet promete nome diferente do `info.name`**; **watchdog de metadados**: magnet sem `totalLength` mostra o tempo decorrido (`resolvendo metadados… (30s)`) e após 120 s vira erro acionável (sem peers — DHT/UDP bloqueado pelo firewall) em vez de travar em 0% para sempre |
+| **Torrents (magnet/.torrent)** | `add "magnet:?xt=…"` (CLI, webui e GUI — o diálogo, Ctrl+V e soltar aceitam magnet) — delega ao **aria2 externo** (JSON-RPC local com token, só 127.0.0.1); `--seed-time=0`, pausa preserva o parcial, sem aria2 o `/add` recusa com a instrução de instalação; **lista de arquivos do pacote** na webui (chip "N arquivos" + nas propriedades); **escolher arquivos do torrent** (select-file do aria2) pela GUI (Arquivos do torrent), API (POST /task/select) e no próprio /add; **aviso quando o `dn=` do magnet promete nome diferente do `info.name`**; **watchdog de metadados**: magnet sem `totalLength` mostra o tempo decorrido (`resolvendo metadados… (30s)`) e após 120 s vira erro acionável (sem peers — DHT/UDP bloqueado pelo firewall) em vez de travar em 0% para sempre |
 | **Mux vídeo+áudio (ffmpeg)** | streams com faixa de áudio separada (DASH/HLS) baixam as duas pernas e o `ffmpeg -c copy` mescla — sem ffmpeg, segue com uma faixa; **embutido no APK** (FFmpeg 8.0 estático, ver `android/setup_ffmpeg.py`) |
 | **Detecção de DRM** (Widevine/FairPlay/PlayReady) | analisa e **recusa** com aviso — nunca tenta contornar (DMCA §1201) |
 | **Spotify (música/playlist)** | `spotify <link>` — metadados **públicos** (página `embed/…` + oEmbed, sem login e sem Web API) → busca `ytsearch10:"Artista - Título"` → melhor candidato por **duração** (tolerância 10 s: `--tolerance`, `--strict`, `--no-match`) → fila com perfil **Música** (bestaudio→mp3 com capa/metadados) e `origin_url` do link original; track/album/playlist (teto ~100 do embed, avisa); **as streams do Spotify são DRM — `add`/`media`/`POST /add` recusam** (DMCA §1201 / Lei 9.610) apontando este comando; podcasts (episode/show) fora do escopo |
@@ -503,6 +503,7 @@ O que dá pra fazer na janela:
 | Ver **tempo restante** | coluna **ETA** por tarefa (velocidade medida, suavizada) + **`restante HH:MM:SS`** e barra agregada na barra de status |
 | **Visualizar mídia** | botão **▶ Visualizar** — player embutido (via ffmpeg), lista as qualidades (HLS/DASH) e deixa escolher; recusa DRM |
 | Ver **propriedades ricas** | **duplo clique** na tarefa (página, origem, qualidade, categoria, perfil, velocidade, tempo restante, segmentos, hash, assinatura, erro) |
+| **Escolher arquivos do torrent** | botão direito → **Arquivos do torrent…**: lista com caminho/tamanho e marcação; "todos" volta ao padrão. Em magnet a lista chega com os metadados (o painel mostra quando estiver pronta) |
 | Abrir pasta do arquivo | selecionar e **Abrir pasta** |
 | Capturar links copiados | marcar **Área de transferência** |
 | Aceitar links do navegador | **API do navegador** já vem marcada (ligada por padrão; a extensão manda pra `127.0.0.1:9742`) |
@@ -765,7 +766,7 @@ extensão do navegador…** reabre o diálogo a qualquer momento.
 GET  /status                  -> tarefas + config resumida
 GET  /task?id=                -> registro completo da tarefa (propriedades:
                                  dest_dir, referer, section, created_at, …
-                                 — campos que o snapshot do /status não tem)
+                                 — inclui o que o snapshot do /status não tem)
 GET  /                        -> webui (UI no navegador/WebView do APK)
 GET  /webui/<arquivo>         -> assets da webui (style.css, app.js, …)
 GET  /config                  -> configuração efetiva (inclui os campos
@@ -777,13 +778,20 @@ POST /add      {url, filename?, dir?, kind?, referer?, page_title?,
                 playlist?, limit?,                # yt-dlp: expande playlist
                 section?,                         # yt-dlp: trecho INI-FIM
                 sponsorblock?,                    # yt-dlp: all/sponsor,…
-                cookies_from_browser?}            # yt-dlp: chrome, edge,…
+                cookies_from_browser?,            # yt-dlp: chrome, edge,…
+                select?}                          # torrent: [1,3] / "1-3,5"
                 # playlist=true -> {ok, count, ids:[…]} (uma resposta só)
 POST /start    {id|ids|all}
 POST /pause    {id}
 POST /remove   {id, delete?}
 POST /reorder  {ids:[…]}      -> reordena a fila (1º = próxima; arrasto/
                                  ↑↓ da webui manda a ordem completa)
+POST /task/select {id, select} -> torrent: arquivos marcados (índices
+                                 1-based; [1,3] ou "1-3,5"; [] = todos).
+                                 Aplica na hora se o download está ativo;
+                                 magnet aplica após os metadados. Seleção
+                                 que não sobra índice (0/negativo/lixo)
+                                 é recusada com 400.
 POST /open     {id, what}     -> abre no explorador padrão: what="folder"
                                  (destino publicado ou dest_dir) ou
                                  "file" (published_path || final_path)
@@ -914,7 +922,7 @@ minidm/
   dashboard.py   TUI (rich)
   daemon.py      scheduler + clipboard + API
   browser_ext/   extensão MV3 (captura + Salvar como + perfil + API)
-tests/           796 testes (engine, stream, mídia, DRM, yt-dlp (CLI + runner + downloader in-process), integrações yt-dlp A–F, perfis/templates de nome (ponto no título × extensão), categorias (incl. pasta Torrents), deps (incl. runtime JS e ffmpeg do APK + auto_delegate sem yt-dlp em magnet), fila multi-processo + reorder + gate de concorrência ao vivo, nome em paralelo (before_dl + resolve em segundo plano), mux, HLS ao vivo, FTP/SFTP, torrent (aria2 RPC + watchdog de metadados + params do addTorrent/magnet byte a byte + lista de arquivos e aviso dn≠info.name + seguimento do followedBy do magnet + espaço em disco + retry de RPC), spotify (metadados embed/oEmbed + match por duração + recusa DRM em todas as entradas), API (incl. /open + /browse + /task + /config atômico + /ext + segurança Origin/Host contra CSRF/rebinding), GUI/ETA/progresso/tema/DnD/player/snapshot em thread/seletor de pastas/painel de detalhes + grafico de velocidade + layout persistido, extensão do navegador + conteúdo do popup (caixa em cima/qualidade) + guia 1º uso (X-MiniDM-Ext) + oferta de instalação no 1º uso (ext_setup_done) + opções da extensão (porta/badge/notificações em storage.sync) + captura estilo IDM (assumir downloads/Alt+clique/barra no player), autostart (registro/XDG), atalhos no Menu Iniciar (PowerShell COM/XDG), modo portable (portable.flag → ./data), share ACTION_SEND, webui (qualidade/destino/busca/interações da fila/configurações/guia da extensão), Android (SAF/ponte Java + tray/pub))
+tests/           812 testes (engine, stream, mídia, DRM, yt-dlp (CLI + runner + downloader in-process), integrações yt-dlp A–F, perfis/templates de nome (ponto no título × extensão), categorias (incl. pasta Torrents), deps (incl. runtime JS e ffmpeg do APK + auto_delegate sem yt-dlp em magnet), fila multi-processo + reorder + gate de concorrência ao vivo, nome em paralelo (before_dl + resolve em segundo plano), mux, HLS ao vivo, FTP/SFTP, torrent (aria2 RPC + watchdog de metadados + params do addTorrent/magnet byte a byte + lista de arquivos e aviso dn≠info.name + seguimento do followedBy do magnet + espaço em disco + retry de RPC + seleção de arquivos com select-file (add/changeOption/API/GUI)), spotify (metadados embed/oEmbed + match por duração + recusa DRM em todas as entradas), API (incl. /open + /browse + /task + /config atômico + /ext + segurança Origin/Host contra CSRF/rebinding), GUI/ETA/progresso/tema/DnD/player/snapshot em thread/seletor de pastas/painel de detalhes + grafico de velocidade + layout persistido, extensão do navegador + conteúdo do popup (caixa em cima/qualidade) + guia 1º uso (X-MiniDM-Ext) + oferta de instalação no 1º uso (ext_setup_done) + opções da extensão (porta/badge/notificações em storage.sync) + captura estilo IDM (assumir downloads/Alt+clique/barra no player), autostart (registro/XDG), atalhos no Menu Iniciar (PowerShell COM/XDG), modo portable (portable.flag → ./data), share ACTION_SEND, webui (qualidade/destino/busca/interações da fila/configurações/guia da extensão), Android (SAF/ponte Java + tray/pub))
 e2e_mux_real.py  E2E real do mux (ffmpeg gera a mídia e mescla)
 e2e_live_real.py E2E real do HLS ao vivo (playlist que cresce + mux ao vivo)
 e2e_ftp_real.py  E2E real de FTP/SFTP (scheduler -> engine remota -> retry 550)

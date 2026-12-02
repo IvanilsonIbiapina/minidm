@@ -13,6 +13,8 @@ continuam); duplo clique no ícone reabre e o menu "Sair" encerra.
 Janela: "Ver > Painel de detalhes" (Alt+P) mostra os campos da tarefa
 selecionada e o gráfico da velocidade total; tamanho/posição da janela
 e a largura do painel ficam salvos para a próxima abertura.
+Torrent: botão direito > "Arquivos do torrent..." escolhe o que baixar
+(em magnet a lista chega junto com os metadados).
 
 LINUX / macOS
 -------------

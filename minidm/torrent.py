@@ -105,6 +105,90 @@ def _gib(n: float) -> str:
     return f"{n / 2 ** 30:.2f} GiB"
 
 
+# ------------------------------------------------- seleção de arquivos
+# O aria2 usa índices 1-based e a opção `select-file` no formato "1-3,5".
+# A seleção é guardada na task (persistida) e reaplicada se o magnet
+# trocar o gid no `followedBy`.
+
+def normalize_select(value) -> list[int]:
+    """Normaliza a seleção p/ índices 1-based ordenados e sem repetição.
+
+    Aceita lista/tupla de ints (ou strings numéricas) e a spec do aria2
+    ("1-3,5"). Entradas inválidas/0/negativas são DESCARTADAS: uma
+    seleção que não sobra nada vira "todos" no aria2, então o chamador
+    (API) deve recusar a entrada antes de chegar aqui.
+    """
+    if value is None:
+        return []
+    itens: list = []
+    if isinstance(value, str):
+        for parte in value.replace(";", ",").split(","):
+            parte = parte.strip()
+            if not parte:
+                continue
+            if "-" in parte[1:]:              # "3-5" (o 1º char pode ser "-")
+                a, _, b = parte.partition("-")
+                try:
+                    ini, fim = int(a), int(b)
+                except ValueError:
+                    continue
+                if ini > fim:
+                    ini, fim = fim, ini
+                if fim - ini > 100000:    # faixa absurda: não aloca o mundo
+                    continue
+                itens.extend(range(ini, fim + 1))
+            else:
+                itens.append(parte)
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        for v in value:
+            if isinstance(v, str) and "-" in v[1:]:
+                itens.extend(normalize_select(v))
+            else:
+                itens.append(v)
+    else:
+        itens.append(value)
+    out: set[int] = set()
+    for v in itens:
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            continue
+        if n >= 1:
+            out.add(n)
+    return sorted(out)
+
+
+def select_spec(indexes) -> str:
+    """Compacta índices 1-based na spec do aria2 ("1-3,5,8-9")."""
+    sel = normalize_select(indexes)
+    if not sel:
+        return ""
+    partes: list[str] = []
+    ini = prev = sel[0]
+    for n in sel[1:]:
+        if n == prev + 1:
+            prev = n
+            continue
+        partes.append(str(ini) if ini == prev else f"{ini}-{prev}")
+        ini = prev = n
+    partes.append(str(ini) if ini == prev else f"{ini}-{prev}")
+    return ",".join(partes)
+
+
+def selected_bytes(files, select) -> int:
+    """Soma dos bytes dos arquivos selecionados (vazio = todos)."""
+    sel = set(normalize_select(select))
+    total = 0
+    for i, f in enumerate(files or [], start=1):
+        if sel and i not in sel:
+            continue
+        try:
+            total += int((f or {}).get("bytes") or 0)
+        except (TypeError, ValueError):
+            continue
+    return total
+
+
 class TorrentDownloader:
     """Roda o `aria2c` com RPC e espelha o progresso na task."""
 
@@ -123,7 +207,12 @@ class TorrentDownloader:
         self._speed_ts = 0.0
         self._total = 0
         self._files_done = False      # lista de arquivos já pedida 1×
+        self._files: list = []        # lista atual (path/bytes/selected)
         self._space_ok = False        # espaço conferido p/ este gid
+        self._select_applied = ""     # última spec enviada ao aria2
+        # magnet: a seleção só pode ser aplicada depois dos metadados
+        self._select_pending = bool(normalize_select(
+            getattr(task, "select", None)))
 
     # ------------------------------------------------------------------ RPC
     def _rpc(self, method: str, params: Optional[list] = None,
@@ -216,7 +305,10 @@ class TorrentDownloader:
     def _add(self) -> str:
         """Adiciona a URI/torrent à sessão do aria2; devolve o gid."""
         t = self.task
+        spec = select_spec(getattr(t, "select", None))
         if t.url.lower().startswith("magnet:"):
+            # magnet: sem `select-file` no add — os arquivos só existem
+            # depois dos metadados (o _watch aplica via changeOption)
             gids = self._rpc("aria2.addUri", [[t.url]], timeout=15.0)
         else:
             # URL de .torrent: baixa os bytes e entrega via addTorrent
@@ -225,8 +317,13 @@ class TorrentDownloader:
             # [token, null, b64, []] e o aria2 real 1.37.0 respondia
             # HTTP 400 em todo .torrent. Forma certa: [b64, uris]
             raw = self._torrent_bytes(t.url)
-            gids = self._rpc("aria2.addTorrent", [raw, []],
-                             timeout=15.0)
+            params = [raw, []]
+            if spec:
+                # metadados já disponíveis: aplica a seleção de já
+                params.append({"select-file": spec})
+                self._select_applied = spec
+                self._select_pending = False
+            gids = self._rpc("aria2.addTorrent", params, timeout=15.0)
         gid = gids[0] if isinstance(gids, list) else gids
         return str(gid)
 
@@ -305,15 +402,17 @@ class TorrentDownloader:
 
         Caminho relativo à pasta de destino (é o que a UI mostra: o
         pacote tem N arquivos, não "um arquivo só") + tamanho de cada
-        um. Falha aqui é opcional: não pode derrubar o download.
+        um + se está marcado na seleção. Falha aqui é opcional: não pode
+        derrubar o download.
         """
         try:
             raw = self._rpc("aria2.getFiles", [self._gid], timeout=10.0) or []
         except Exception:
             return []
         dest = os.path.abspath(self.task.dest_dir or ".")
+        sel = set(normalize_select(getattr(self.task, "select", None)))
         out = []
-        for f in raw:
+        for i, f in enumerate(raw, start=1):
             p = (f or {}).get("path") or ""
             if not p:
                 continue
@@ -324,8 +423,57 @@ class TorrentDownloader:
                 size = int((f or {}).get("length") or 0)
             except (TypeError, ValueError):
                 size = 0
-            out.append({"path": rel.replace(os.sep, "/"), "bytes": size})
+            ent = {"path": rel.replace(os.sep, "/"), "bytes": size}
+            if sel:                 # sem seleção = todos (não polui a lista)
+                ent["selected"] = i in sel
+            out.append(ent)
         return out
+
+    def _apply_select(self, files=None) -> bool:
+        """Manda `select-file` ao aria2 (1× por spec); False = não deu.
+
+        A lista pode ainda não existir (magnet resolvendo metadados):
+        nesse caso o `_watch` tenta de novo no primeiro poll com nome/
+        total. Seleção vazia = todos → "1-N" (o aria2 não aceita "").
+        """
+        files = self._files if files is None else files
+        if not self._gid or not files:
+            return False
+        spec = select_spec(getattr(self.task, "select", None)) \
+            or f"1-{len(files)}"
+        if spec == self._select_applied:
+            self._select_pending = False
+            return False
+        try:
+            self._rpc("aria2.changeOption",
+                      [self._gid, {"select-file": spec}], timeout=10.0)
+        except Exception:
+            return False
+        self._select_applied = spec
+        self._select_pending = False
+        return True
+
+    def set_selection(self, indexes) -> list[int]:
+        """Atualiza a seleção (ao vivo, se o download já começou)."""
+        sel = normalize_select(indexes)
+        self.task.select = sel
+        self._select_pending = True
+        if self._files:
+            self._apply_select()
+            # a lista mostrada pela UI reflete a marcação nova
+            sel_set = set(sel)
+            self._files = [
+                (dict(f, selected=(i in sel_set)) if sel
+                 else {k: v for k, v in f.items() if k != "selected"})
+                for i, f in enumerate(self._files, start=1)
+            ]
+            if isinstance(self.task.stream, dict):
+                self.task.stream["files"] = self._files
+        try:
+            self.task.save_meta()
+        except OSError:
+            pass
+        return sel
 
     def _watch(self) -> None:
         """Polling do tellStatus: espelha bytes/total/velocidade na task."""
@@ -356,6 +504,10 @@ class TorrentDownloader:
                 # tudo que foi medido no metadado não vale para o torrent:
                 # recarrega a lista de arquivos e zera total/stream/nota
                 self._files_done = False
+                self._files = []
+                self._select_applied = ""
+                self._select_pending = bool(
+                    normalize_select(getattr(t, "select", None)))
                 self._total = 0
                 self._space_ok = False
                 t.total_size = 0
@@ -380,15 +532,48 @@ class TorrentDownloader:
             # stream ACUMULADO (antes era recriado do zero a cada poll e
             # perdia files/warn/note gravados na varredura anterior)
             st_dict = dict(t.stream) if isinstance(t.stream, dict) else {}
-            if total:
+            # lista de arquivos + aviso dn≠info.name: 1× só, quando o
+            # aria2 já conhece o conteúdo (nome OU total = metadados ok).
+            # ANTES do espaço/progresso: a seleção (`select-file`) muda
+            # o total que será baixado.
+            if not self._files_done and (nome or total):
+                files = self._load_files()
+                # magnet com seleção: se a lista ainda não veio, tenta no
+                # próximo poll (sem seleção, uma vez basta)
+                if files or not self._select_pending:
+                    self._files_done = True
+                    dn = _magnet_dn(t.url)
+                    if dn and nome and dn != nome:
+                        st_dict["warn"] = (f"o link promete «{dn}» mas o "
+                                           f"torrent entrega «{nome}»")
+                if files:
+                    self._files = files
+                    st_dict["files"] = files
+                    # magnet com seleção: os arquivos só existem agora
+                    if self._select_pending and self._apply_select(files):
+                        files = self._load_files()   # marcação nova
+                        if files:
+                            self._files = files
+                            st_dict["files"] = files
+
+            # total efetivo = o dos arquivos MARCADOS; o aria2 pode
+            # reportar o pacote inteiro, e não faz sentido exigir espaço
+            # (nem mostrar progresso) do que o usuário não vai baixar
+            escopo = total
+            if self._files and normalize_select(getattr(t, "select", None)):
+                selecionado = selected_bytes(self._files, t.select)
+                if selecionado:
+                    escopo = selecionado
+            if escopo:
                 if not self._space_ok:
                     self._space_ok = True
-                    self._require_space(max(0, total - done), dest)
-                self._total = total
-                t.total_size = total
+                    self._require_space(max(0, escopo - done), dest)
+                self._total = escopo
+                t.total_size = escopo
                 st_dict.update({"bytes_done": done,
                                 "segments_total": 100,
-                                "segments_done": int(done * 100 / total)})
+                                "segments_done": min(
+                                    100, int(done * 100 / escopo))})
                 st_dict.pop("note", None)    # metadados chegaram
                 meta_since = None
             else:
@@ -398,17 +583,6 @@ class TorrentDownloader:
                 elapsed = now - meta_since
                 st_dict["note"] = ("torrent: resolvendo metadados… "
                                    f"({int(elapsed)}s)")
-            # lista de arquivos + aviso dn≠info.name: 1× só, quando o
-            # aria2 já conhece o conteúdo (nome OU total = metadados ok)
-            if not self._files_done and (nome or total):
-                self._files_done = True
-                files = self._load_files()
-                if files:
-                    st_dict["files"] = files
-                dn = _magnet_dn(t.url)
-                if dn and nome and dn != nome:
-                    st_dict["warn"] = (f"o link promete «{dn}» mas o "
-                                       f"torrent entrega «{nome}»")
             t.stream = st_dict
             if now - last_save >= POLL_SECONDS:
                 t.save_meta()

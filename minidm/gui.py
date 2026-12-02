@@ -17,6 +17,8 @@ Recursos de interface:
 * **layout persistido**: geometria da janela, painel visível/oculto e
   largura do painel sobrevivem ao fechar (`gui_geometry`, `gui_panel`,
   `gui_panel_width`);
+* **torrent**: botão direito → *Arquivos do torrent…* escolhe o que
+  baixar (`select-file` do aria2); magnet espera os metadados;
 * detalhes ao vivo (atualizam enquanto abertos), toasts de conclusão e
   tela de boas-vindas na primeira execução.
 
@@ -237,6 +239,24 @@ class SpeedHistory:
         self._values.clear()
 
 
+def selection_summary(files, select) -> str:
+    """Resumo da seleção do torrent ("2 de 5 arquivo(s) — 1.2 GB")."""
+    arquivos = list(files or [])
+    if not arquivos:
+        return ""
+    from minidm.torrent import normalize_select, selected_bytes
+
+    sel = normalize_select(select)
+    total = selected_bytes(arquivos, sel)
+    if not sel:
+        marca = f"{len(arquivos)} arquivo(s) — todos"
+    else:
+        escolhidos = sum(1 for i in range(1, len(arquivos) + 1)
+                         if i in set(sel))
+        marca = f"{escolhidos} de {len(arquivos)} arquivo(s)"
+    return f"{marca} — {human(total)}" if total else marca
+
+
 def detail_rows(row: dict | None) -> list[tuple[str, str]]:
     """Campos do painel lateral (ordem fixa; vazios são omitidos)."""
     if not row:
@@ -281,7 +301,9 @@ def detail_rows(row: dict | None) -> list[tuple[str, str]]:
     if files:
         nomes = ", ".join(str(f.get("path") or "?") for f in files[:4])
         extra = f" (+{len(files) - 4})" if len(files) > 4 else ""
-        add("Torrent", f"{len(files)} arquivo(s): {nomes}{extra}")
+        resumo = selection_summary(files, row.get("select"))
+        add("Torrent", f"{resumo}: {nomes}{extra}" if resumo
+            else f"{len(files)} arquivo(s): {nomes}{extra}")
     created = row.get("created_at")
     if created:
         add("Criado", time.strftime("%d/%m/%Y %H:%M",
@@ -1312,6 +1334,8 @@ class MinidmApp(_Root):
                               self._move_sel(1), accelerator="↓")
         self._ctx.add_separator()
         self._ctx.add_command(label="Propriedades", command=self._dlg_details)
+        self._ctx.add_command(label="Arquivos do torrent…",
+                              command=self._dlg_torrent_files)
         self._ctx.add_command(label="Remover", command=self._do_remove,
                               accelerator="Del")
         self._ctx.add_separator()
@@ -1629,6 +1653,33 @@ class MinidmApp(_Root):
         t = self.store.get(ids[0])
         if t:
             DetailsDialog(self, t, row=self._rows_by_id.get(ids[0]))
+
+    def _dlg_torrent_files(self, _event=None):
+        """Torrent: escolher os arquivos (magnet só depois dos metadados)."""
+        ids = self._selected_ids()
+        if not ids:
+            return
+        tid = ids[0]
+        row = self._rows_by_id.get(tid) or {}
+        t = self.store.get(tid)
+        if t is None:
+            return
+        if t.kind != "torrent" and not t.url.lower().startswith("magnet:"):
+            messagebox.showinfo("Arquivos do torrent",
+                                "A tarefa selecionada não é um torrent.",
+                                parent=self)
+            return
+        files = row.get("files") or []
+        if not files:
+            messagebox.showinfo(
+                "Arquivos do torrent",
+                "Os arquivos ainda não estão disponíveis.\n\n"
+                "Em magnet, a lista chega junto com os metadados (alguns "
+                "segundos após o download começar) — reabra este diálogo "
+                "depois; no painel de detalhes ela aparece sozinha.",
+                parent=self)
+            return
+        TorrentFilesDialog(self, self, t, files, row.get("select") or [])
 
     def _dlg_preview(self, _event=None):
         """Abre o visualizador com a URL da tarefa selecionada (ou pede uma)."""
@@ -2336,6 +2387,145 @@ class SettingsDialog(tk.Toplevel):
         self.cfg.remote_checksums = self.var_chk.get()
         self.cfg.save()
         self.saved = True
+        self.destroy()
+
+
+# ---------------------------------------------------------- TorrentFilesDialog
+class TorrentFilesDialog(tk.Toplevel):
+    """Escolher os arquivos de um torrent (select-file do aria2).
+
+    Índices 1-based; "todos marcados" volta para [] (o padrão do aria2).
+    """
+
+    def __init__(self, parent, app, task: Task, files: list, select):
+        super().__init__(parent)
+        self.title(f"Arquivos do torrent — {task.filename or task.id}")
+        self.geometry("680x460")
+        self.transient(parent)
+        self._app = app
+        self._task = task
+        self._files = list(files)
+        from minidm.torrent import normalize_select
+
+        sel = normalize_select(select)
+        validos = set(range(1, len(self._files) + 1))
+        self._sel = ({i for i in sel if i in validos} if sel
+                     else set(validos))
+
+        body = ttk.Frame(self, padding=12)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="Desmarque o que NÃO deve ser baixado:",
+                  font=("Segoe UI", 10, "bold")).pack(anchor="w")
+
+        wrap = ttk.Frame(body)
+        wrap.pack(fill="both", expand=True, pady=(8, 6))
+        self.tree = ttk.Treeview(wrap, columns=("sel", "arq", "tam"),
+                                 show="headings", selectmode="browse")
+        self.tree.heading("sel", text="")
+        self.tree.heading("arq", text="Arquivo")
+        self.tree.heading("tam", text="Tamanho")
+        self.tree.column("sel", width=42, anchor="center", stretch=False)
+        self.tree.column("arq", width=480, anchor="w")
+        self.tree.column("tam", width=100, anchor="e", stretch=False)
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        for i, f in enumerate(self._files, start=1):
+            self._insert(i, f)
+        self.tree.bind("<Button-1>", self._toggle_click)
+        self.tree.bind("<space>", self._toggle_key)
+
+        foot = ttk.Frame(body)
+        foot.pack(fill="x")
+        ttk.Button(foot, text="Marcar todos",
+                   command=self._all).pack(side="left")
+        ttk.Button(foot, text="Desmarcar todos",
+                   command=self._none).pack(side="left", padx=(6, 0))
+        self._summary = ttk.Label(foot, text="", foreground="#555")
+        self._summary.pack(side="left", padx=(12, 0))
+        ttk.Button(foot, text="Cancelar",
+                   command=self.destroy).pack(side="right", padx=(6, 0))
+        ttk.Button(foot, text="Aplicar",
+                   command=self._apply).pack(side="right")
+        self.bind("<Escape>", lambda e: self.destroy())
+        self._refresh_summary()
+
+    def _insert(self, i: int, f: dict):
+        path = str((f or {}).get("path") or "?")
+        try:
+            size = int((f or {}).get("bytes") or 0)
+        except (TypeError, ValueError):
+            size = 0
+        self.tree.insert("", "end", iid=str(i),
+                         values=("☑" if i in self._sel else "☐", path,
+                                 human(size)))
+
+    def _refresh_row(self, i: int):
+        self.tree.set(str(i), "sel",
+                      "☑" if i in self._sel else "☐")
+
+    def _refresh_summary(self):
+        from minidm.torrent import selected_bytes
+
+        # no diálogo, conjunto vazio = NADA marcado (não "todos")
+        total = (selected_bytes(self._files, sorted(self._sel))
+                 if self._sel else 0)
+        self._summary.configure(
+            text=f"{len(self._sel)} de {len(self._files)} arquivo(s)"
+                 f" — {human(total)}")
+
+    def _toggle(self, i: int):
+        if i in self._sel:
+            self._sel.discard(i)
+        else:
+            self._sel.add(i)
+        self._refresh_row(i)
+        self._refresh_summary()
+
+    def _toggle_click(self, event):
+        iid = self.tree.identify_row(event.y)
+        if iid:
+            self._toggle(int(iid))
+            return "break"
+        return None
+
+    def _toggle_key(self, _event):
+        sel = self.tree.selection()
+        if sel:
+            self._toggle(int(sel[0]))
+        return "break"
+
+    def _all(self):
+        self._sel = set(range(1, len(self._files) + 1))
+        for i in self._sel:
+            self._refresh_row(i)
+        self._refresh_summary()
+
+    def _none(self):
+        self._sel.clear()
+        for i in range(1, len(self._files) + 1):
+            self._refresh_row(i)
+        self._refresh_summary()
+
+    def _apply(self):
+        if not self._sel:
+            if not messagebox.askyesno(
+                    "Arquivos do torrent",
+                    "Nenhum arquivo marcado — nada seria baixado.\n"
+                    "Marcar todos?", parent=self):
+                return
+            self._all()
+        # todos marcados = seleção vazia (o padrão do aria2; não grava
+        # uma lista enorme no .meta.json)
+        escolha = ([] if len(self._sel) == len(self._files)
+                   else sorted(self._sel))
+        try:
+            self._app.sched.select_torrent_files(self._task.id, escolha)
+        except Exception as e:
+            messagebox.showerror("Arquivos do torrent",
+                                 f"Não deu para aplicar: {e}", parent=self)
+            return
         self.destroy()
 
 

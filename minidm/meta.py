@@ -110,6 +110,12 @@ class Task:
     # pasta pública é bloqueada pelo scoped storage. Ver androidpub.py.
     published_path: str = ""
 
+    # ---- v11 (torrent: escolher arquivos antes de baixar)
+    # Índices 1-based do `select-file` do aria2 (a lista de arquivos vem
+    # dos metadados). [] = todos (o padrão do aria2). Persistido para a
+    # retomada e para a UI mostrar o que está marcado.
+    select: list[int] = field(default_factory=list)
+
     # ---------------------------------------------------------------- paths
     @property
     def part_path(self) -> str:

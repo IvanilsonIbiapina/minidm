@@ -45,7 +45,7 @@ from minidm.dnd import read_url_file, urls_from_clipboard, urls_from_drop
 from minidm.gui import (MinidmApp, SpeedHistory, _best_playable,
                         clamp_geometry, clamp_panel_width, detail_rows,
                         kind_badge, normalize_geometry, progress_bar,
-                        sort_rows)
+                        selection_summary, sort_rows)
 from minidm.theme import DARK, LIGHT, next_theme, resolve
 
 
@@ -824,6 +824,13 @@ class TestDetailRows(unittest.TestCase):
         self.assertIn("2 arquivo(s)", pares["Torrent"])
         self.assertIn("a.mkv", pares["Torrent"])
 
+    def test_torrent_mostra_a_selecao(self):
+        files = [{"path": "a.mkv", "bytes": 10},
+                 {"path": "b.srt", "bytes": 1}]
+        pares = dict(detail_rows(_row(files=files, select=[2])))
+        self.assertIn("1 de 2 arquivo(s)", pares["Torrent"])
+        self.assertIn("b.srt", pares["Torrent"])
+
     def test_sha_longo_e_cortado(self):
         pares = dict(detail_rows(_row(sha256="a" * 64)))
         self.assertEqual(pares["SHA-256"], "a" * 32 + "…")
@@ -834,6 +841,22 @@ class TestDetailRows(unittest.TestCase):
         pares = dict(detail_rows(_row(url="http://x/v.mp4",
                                       origin_url="http://x/p")))
         self.assertEqual(pares["Página"], "http://x/p")
+
+
+class TestSelectionSummary(unittest.TestCase):
+    """Resumo do que o torrent vai baixar (painel e diálogo)."""
+
+    def test_vazio_nao_tem_resumo(self):
+        self.assertEqual(selection_summary(None, []), "")
+        self.assertEqual(selection_summary([], [1]), "")
+
+    def test_todos_e_parcial(self):
+        files = [{"path": "a", "bytes": 1024},
+                 {"path": "b", "bytes": 2048}]
+        self.assertIn("2 arquivo(s)", selection_summary(files, []))
+        self.assertIn("todos", selection_summary(files, []))
+        self.assertIn("1 de 2 arquivo(s)", selection_summary(files, [2]))
+        self.assertIn("2.0 KB", selection_summary(files, [2]))
 
 
 if __name__ == "__main__":
