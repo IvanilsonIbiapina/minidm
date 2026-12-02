@@ -42,7 +42,9 @@ from minidm import player
 from minidm.config import AppConfig
 from minidm.dashboard import eta, eta_seconds
 from minidm.dnd import read_url_file, urls_from_clipboard, urls_from_drop
-from minidm.gui import (MinidmApp, _best_playable, kind_badge, progress_bar,
+from minidm.gui import (MinidmApp, SpeedHistory, _best_playable,
+                        clamp_geometry, clamp_panel_width, detail_rows,
+                        kind_badge, normalize_geometry, progress_bar,
                         sort_rows)
 from minidm.theme import DARK, LIGHT, next_theme, resolve
 
@@ -711,6 +713,127 @@ class TestBrowseViaGui(unittest.TestCase):
             with self.assertRaises(RuntimeError) as ctx:
                 MinidmApp._browse_via_gui(f)
         self.assertIn("não respondeu", str(ctx.exception))
+
+
+class TestLayoutPersistido(unittest.TestCase):
+    """Geometria/painel salvos: puros (sem janela) e à prova de config torta."""
+
+    def test_padroes_da_config(self):
+        cfg = AppConfig()
+        self.assertEqual(cfg.gui_geometry, "")
+        self.assertTrue(cfg.gui_panel)
+        self.assertEqual(cfg.gui_panel_width, 320)
+
+    def test_geometria_valida_passa(self):
+        self.assertEqual(normalize_geometry("1080x620+120+80"),
+                         "1080x620+120+80")
+        self.assertEqual(normalize_geometry(" 1280x720-10+40 "),
+                         "1280x720-10+40")
+
+    def test_geometria_estranha_cai_no_padrao(self):
+        for ruim in ("", None, "abc", "1x1", "1080x620+", "1080 x 620",
+                     "100000x620", "1080x100000"):
+            self.assertEqual(normalize_geometry(ruim), "", ruim)
+
+    def test_janela_salva_fora_da_tela_volta_pra_dentro(self):
+        # monitor externo desconectado: 1920x1080 em +3000+2000 numa tela
+        # 1366x768 -> encolhe e gruda no canto
+        self.assertEqual(clamp_geometry("1920x1080+3000+2000", 1366, 768),
+                         "1366x768+0+0")
+        self.assertEqual(clamp_geometry("1080x620+900+500", 1366, 768),
+                         "1080x620+286+148")
+
+    def test_largura_do_painel_tem_limites(self):
+        self.assertEqual(clamp_panel_width(300), 300)
+        self.assertEqual(clamp_panel_width(10), 240)
+        self.assertEqual(clamp_panel_width(9999), 620)
+        self.assertEqual(clamp_panel_width("x"), 320)
+        self.assertEqual(clamp_panel_width(None), 320)
+
+
+class TestSpeedHistory(unittest.TestCase):
+    """Série do gráfico: só as últimas N amostras, sem lixo."""
+
+    def test_guarda_so_as_ultimas(self):
+        h = SpeedHistory(3)
+        for v in (1, 2, 3, 4, 5):
+            h.push(v)
+        self.assertEqual(h.values(), [3.0, 4.0, 5.0])
+        self.assertEqual(h.peak(), 5.0)
+
+    def test_valores_estranhos_viram_zero(self):
+        h = SpeedHistory(4)
+        h.push(None)
+        h.push("x")
+        h.push(float("nan"))
+        h.push(-5)
+        self.assertEqual(h.values(), [0.0, 0.0, 0.0, 0.0])
+        self.assertEqual(h.peak(), 0.0)
+
+    def test_vazio_nao_quebra(self):
+        h = SpeedHistory()
+        self.assertEqual(h.values(), [])
+        self.assertEqual(h.peak(), 0.0)
+        h.clear()
+        self.assertEqual(h.values(), [])
+
+
+class TestDetailRows(unittest.TestCase):
+    """Campos do painel lateral a partir da linha do snapshot."""
+
+    def test_sem_selecao_nao_tem_campos(self):
+        self.assertEqual(detail_rows(None), [])
+        self.assertEqual(detail_rows({}), [])
+
+    def test_baixando_mostra_progresso_velocidade_e_restante(self):
+        pares = dict(detail_rows(_row(
+            state="downloading", progress=0.5, received=5_000_000,
+            total=10_000_000, speed=1_000_000, dest_dir="/x",
+            url="http://x/v.mp4")))
+        self.assertEqual(pares["Arquivo"], "arq.mp4")
+        self.assertEqual(pares["Estado"], "baixando")
+        self.assertIn("50.0%", pares["Progresso"])
+        self.assertIn("/s", pares["Velocidade"])
+        self.assertIn("Restante", pares)
+        self.assertEqual(pares["Pasta"], "/x")
+        self.assertEqual(pares["URL"], "http://x/v.mp4")
+
+    def test_ao_vivo_com_total_desconhecido(self):
+        pares = dict(detail_rows(_row(
+            state="downloading", live=True, received=4_000, total=None)))
+        self.assertEqual(pares["Estado"], "ao vivo")
+        self.assertIn("desconhecido", pares["Progresso"])
+
+    def test_erro_e_aviso_aparecem_no_fim(self):
+        pares = detail_rows(_row(state="error", error="HTTP 404",
+                                 warn="dn≠info.name"))
+        rotulos = [k for k, _ in pares]
+        self.assertIn("Erro", rotulos)
+        self.assertIn("Aviso", rotulos)
+        self.assertEqual(rotulos[-1], "Erro")
+
+    def test_tipo_nao_repete_a_qualidade(self):
+        # kind_badge já devolve "HLS 1080p" — o painel não duplica
+        pares = dict(detail_rows(_row(kind="hls", quality_label="1080p")))
+        self.assertEqual(pares["Tipo"], "HLS 1080p")
+
+    def test_torrent_lista_os_arquivos(self):
+        pares = dict(detail_rows(_row(
+            kind="file", files=[{"path": "a.mkv", "bytes": 10},
+                                {"path": "b.srt", "bytes": 1}])))
+        self.assertIn("2 arquivo(s)", pares["Torrent"])
+        self.assertIn("a.mkv", pares["Torrent"])
+
+    def test_sha_longo_e_cortado(self):
+        pares = dict(detail_rows(_row(sha256="a" * 64)))
+        self.assertEqual(pares["SHA-256"], "a" * 32 + "…")
+
+    def test_pagina_nao_repete_a_url_da_midia(self):
+        pares = dict(detail_rows(_row(url="http://x/p", origin_url="http://x/p")))
+        self.assertNotIn("Página", pares)
+        pares = dict(detail_rows(_row(url="http://x/v.mp4",
+                                      origin_url="http://x/p")))
+        self.assertEqual(pares["Página"], "http://x/p")
 
 
 if __name__ == "__main__":

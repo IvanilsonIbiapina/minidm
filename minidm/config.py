@@ -84,6 +84,11 @@ class AppConfig:
     theme: str = "light"             # "light" | "dark" (botão da toolbar)
     notify_sound: bool = True        # "ding" ao concluir (Windows)
     onboarding_done: bool = False    # tela de boas-vindas já mostrada
+    # layout da janela (estilo IDM): geometria salva ao sair ("1080x620+120+80";
+    # "" = tamanho padrão), painel lateral de detalhes e a largura dele.
+    gui_geometry: str = ""
+    gui_panel: bool = True
+    gui_panel_width: int = 320
     # 1º uso: a oferta de instalar a extensão do navegador já foi feita
     # (o consentimento fica registrado — não pergunta de novo; o menu
     # Arquivo → "Instalar extensão do navegador…" reabre a qualquer hora).

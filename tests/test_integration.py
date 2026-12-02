@@ -768,7 +768,12 @@ class TestOpenEndpoint(unittest.TestCase):
         with urllib.request.urlopen(f"{self.base}/status",
                                     timeout=5) as r:
             snap = json.loads(r.read())["tasks"][0]
-        self.assertNotIn("dest_dir", snap)
+        # o snapshot agora traz dest_dir/created_at (painel lateral da GUI);
+        # referer/section continuam só no /task (registro completo)
+        self.assertEqual(snap["dest_dir"], t.dest_dir)
+        self.assertEqual(snap["created_at"], 1700000000.0)
+        self.assertNotIn("referer", snap)
+        self.assertNotIn("section", snap)
 
     def test_task_id_desconhecido_404(self):
         with self.assertRaises(urllib.error.HTTPError) as cm:

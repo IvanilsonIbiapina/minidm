@@ -12,6 +12,11 @@ Recursos de interface:
 * **fila por arrasto**: arrumar as linhas reordena quem é o próximo
   (`store.reorder` + `queue_pos`); ↑/↓ no menu de contexto também;
 * ícones gerados em tempo de execução (PIL, `minidm.icons`);
+* **painel lateral de detalhes** (estilo IDM): campos da tarefa
+  selecionada + gráfico da velocidade total, com largura arrastável;
+* **layout persistido**: geometria da janela, painel visível/oculto e
+  largura do painel sobrevivem ao fechar (`gui_geometry`, `gui_panel`,
+  `gui_panel_width`);
 * detalhes ao vivo (atualizam enquanto abertos), toasts de conclusão e
   tela de boas-vindas na primeira execução.
 
@@ -25,7 +30,9 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -139,6 +146,154 @@ def state_colors(pal) -> dict:
     }
 
 
+# --------------------------------------------------------- layout / painel
+# Geometria salva ("1080x620+120+80"), largura do painel de detalhes e
+# histórico do gráfico de velocidade. Tudo puro — testável sem janela.
+GEOMETRY_RE = re.compile(
+    r"^(?P<w>\d{3,5})x(?P<h>\d{3,5})"
+    r"(?:(?P<x>[+-]\d{1,5})(?P<y>[+-]\d{1,5}))?$")
+
+MIN_W, MIN_H = 860, 440            # o minsize() da janela
+PANEL_MIN_W, PANEL_MAX_W = 240, 620
+PANEL_DEFAULT_W = 320
+GRAPH_POINTS = 120                 # ~1 min de amostras (500 ms cada)
+DETAIL_ROWS = 14                  # linhas rótulo/valor do painel
+
+
+def clamp_panel_width(width) -> int:
+    """Largura do painel dentro dos limites (entrada estranha = padrão)."""
+    try:
+        w = int(width)
+    except (TypeError, ValueError):
+        return PANEL_DEFAULT_W
+    return max(PANEL_MIN_W, min(PANEL_MAX_W, w))
+
+
+def normalize_geometry(geo: str) -> str:
+    """Valida a geometria salva; "" = usa o tamanho padrão.
+
+    Só aceita ``LxA`` ou ``LxA±X±Y`` com tamanho mínimo da janela — uma
+    config editada à mão (ou de outra versão) nunca deixa a janela
+    minuscula/invisível.
+    """
+    m = GEOMETRY_RE.match((geo or "").strip())
+    if not m:
+        return ""
+    w, h = int(m.group("w")), int(m.group("h"))
+    if w < MIN_W or h < MIN_H or w > 10000 or h > 10000:
+        return ""
+    if m.group("x") is None or m.group("y") is None:
+        return f"{w}x{h}"
+    return f"{w}x{h}{m.group('x')}{m.group('y')}"
+
+
+def clamp_geometry(geo: str, screen_w: int, screen_h: int) -> str:
+    """Traz a janela salva para dentro da tela atual.
+
+    Sem isso, salvar em um monitor externo e abrir sem ele deixaria a
+    janela fora da área visível (bug clássico de app com geometria).
+    """
+    g = normalize_geometry(geo)
+    if not g:
+        return ""
+    m = GEOMETRY_RE.match(g)
+    w, h = int(m.group("w")), int(m.group("h"))
+    sw = max(int(screen_w or 0), MIN_W)
+    sh = max(int(screen_h or 0), MIN_H)
+    w, h = min(w, sw), min(h, sh)
+    if m.group("x") is None or m.group("y") is None:
+        return f"{w}x{h}"
+    x = max(0, min(int(m.group("x")), sw - w))
+    y = max(0, min(int(m.group("y")), sh - h))
+    return f"{w}x{h}+{x}+{y}"
+
+
+class SpeedHistory:
+    """Velocidade total a cada refresh — série curta p/ o gráfico."""
+
+    def __init__(self, size: int = GRAPH_POINTS):
+        self.size = max(2, int(size))
+        self._values: list[float] = []
+
+    def push(self, bps) -> None:
+        try:
+            v = float(bps or 0.0)
+        except (TypeError, ValueError):
+            v = 0.0
+        if v != v or v < 0:      # NaN/negativo não desenham nada
+            v = 0.0
+        self._values.append(v)
+        excesso = len(self._values) - self.size
+        if excesso > 0:
+            del self._values[:excesso]
+
+    def values(self) -> list[float]:
+        return list(self._values)
+
+    def peak(self) -> float:
+        return max(self._values) if self._values else 0.0
+
+    def clear(self) -> None:
+        self._values.clear()
+
+
+def detail_rows(row: dict | None) -> list[tuple[str, str]]:
+    """Campos do painel lateral (ordem fixa; vazios são omitidos)."""
+    if not row:
+        return []
+    out: list[tuple[str, str]] = []
+
+    def add(label: str, value) -> None:
+        if value is None:
+            return
+        s = str(value).strip()
+        if s:
+            out.append((label, s))
+
+    add("Arquivo", row.get("filename"))
+    state = STATE_PT.get(row.get("state"), row.get("state") or "")
+    if row.get("state") == TaskState.DOWNLOADING and row.get("live"):
+        state = "ao vivo"
+    add("Estado", state)
+    total = row.get("total") or 0
+    recv = row.get("received") or 0
+    if total:
+        add("Progresso", f"{float(row.get('progress') or 0.0) * 100:.1f}% — "
+                         f"{human(recv)} de {human(total)}")
+    elif recv:
+        add("Progresso", f"{human(recv)} (tamanho desconhecido)")
+    speed = float(row.get("speed") or 0.0)
+    if speed:
+        add("Velocidade", f"{human(int(speed))}/s")
+    if speed and total:
+        add("Restante", eta(recv, total, speed))
+    add("Tipo", kind_badge(row))
+    add("Categoria", row.get("effective_category") or row.get("category"))
+    add("Perfil", row.get("profile"))
+    add("Pasta", row.get("dest_dir"))
+    origem = row.get("origin_url") or ""
+    add("Página", origem if origem and origem != row.get("url") else "")
+    add("URL", row.get("url"))
+    if row.get("segments_total"):
+        add("Segmentos", f"{row.get('segments_done', 0)}/"
+                         f"{row['segments_total']}")
+    files = row.get("files") or []
+    if files:
+        nomes = ", ".join(str(f.get("path") or "?") for f in files[:4])
+        extra = f" (+{len(files) - 4})" if len(files) > 4 else ""
+        add("Torrent", f"{len(files)} arquivo(s): {nomes}{extra}")
+    created = row.get("created_at")
+    if created:
+        add("Criado", time.strftime("%d/%m/%Y %H:%M",
+                                    time.localtime(created)))
+    sha = row.get("sha256") or ""
+    add("SHA-256", (sha[:32] + "…") if len(sha) > 32 else sha)
+    add("Publicado", row.get("published_path"))
+    add("Aviso", row.get("warn"))
+    add("Erro", row.get("error"))
+    return out
+
+
 class MinidmApp(_Root):
     def __init__(self):
         super().__init__()
@@ -148,6 +303,17 @@ class MinidmApp(_Root):
 
         self.config_app = AppConfig.load()
         self.pal = theme_mod.resolve(self.config_app.theme)
+        # layout salvo (estilo IDM): tamanho/posição da janela + painel
+        geo = clamp_geometry(getattr(self.config_app, "gui_geometry", ""),
+                             self.winfo_screenwidth(),
+                             self.winfo_screenheight())
+        if geo:
+            self.geometry(geo)
+        self._panel_visible = bool(getattr(self.config_app, "gui_panel", True))
+        self._panel_width = clamp_panel_width(
+            getattr(self.config_app, "gui_panel_width", PANEL_DEFAULT_W))
+        self._speed_hist = SpeedHistory()
+        self._panel_rows: list[dict] = []
         self.store = TaskStore(self.config_app.data_dir)
         self.events: queue.Queue = queue.Queue()
         self._last_dir = self.config_app.data_dir
@@ -310,6 +476,8 @@ class MinidmApp(_Root):
         if hasattr(self, "_search_entry"):
             self._search_entry.configure(bg=pal.entry_bg, fg=pal.entry_fg,
                                          insertbackground=pal.text)
+        if hasattr(self, "_panel"):
+            self._apply_panel_theme()
         self._refresh_icons()
         if save:
             try:
@@ -386,8 +554,13 @@ class MinidmApp(_Root):
                    ).pack(side="right", padx=6)
 
     def _build_table(self):
-        frame = ttk.Frame(self)
-        frame.pack(fill="both", expand=True, padx=8)
+        # corpo: lista (esquerda) + painel de detalhes (direita, opcional)
+        body = ttk.Frame(self)
+        body.pack(fill="both", expand=True, padx=8)
+        self._body = body
+
+        frame = ttk.Frame(body)
+        frame.pack(side="left", fill="both", expand=True)
 
         cols = ("id", "arquivo", "estado", "badge", "barra", "pct", "recebido",
                 "vel", "eta", "segs", "perfil")
@@ -434,6 +607,208 @@ class MinidmApp(_Root):
         self.tree.bind("<Motion>", self._on_row_hover, add="+")
         self.tree.bind("<Leave>", self._on_row_leave, add="+")
         self._bind_row_drag()     # arrastar linhas reordena a fila
+        self._build_panel(body)
+
+    # ------------------------------------------------- painel/detalhes (IDM)
+    def _build_panel(self, parent):
+        """Painel lateral: gráfico de velocidade + campos da tarefa.
+
+        Estilo IDM: a lista continua mandando; o painel mostra a tarefa
+        selecionada (atualiza no mesmo ciclo do refresh) e um gráfico da
+        velocidade TOTAL da fila. A largura e a visibilidade persistem na
+        config (`gui_panel`, `gui_panel_width`).
+        """
+        pal = self.pal
+        # alça de 5 px entre a lista e o painel: arrastar muda a largura
+        self._handle = tk.Frame(parent, width=5, cursor="sb_h_double_arrow",
+                                bg=pal.frame)
+        self._handle.bind("<B1-Motion>", self._on_panel_drag)
+        self._handle.bind("<ButtonRelease-1>", self._on_panel_drag_end)
+
+        self._panel = tk.Frame(parent, width=self._panel_width,
+                               bg=pal.frame, highlightthickness=0)
+        # width fixa: o conteúdo (texto que quebra) não pode mandar
+        self._panel.pack_propagate(False)
+
+        head = tk.Frame(self._panel, bg=pal.frame)
+        head.pack(fill="x", padx=10, pady=(8, 2))
+        self._panel_title = tk.Label(head, text="Detalhes", bg=pal.frame,
+                                     fg=pal.text,
+                                     font=("Segoe UI", 10, "bold"))
+        self._panel_title.pack(side="left")
+
+        # gráfico da velocidade total (últimos ~60 s) — "sismógrafo" do IDM
+        self._graph = tk.Canvas(self._panel, height=64, bg=pal.surface,
+                                highlightthickness=1,
+                                highlightbackground=pal.border)
+        self._graph.pack(fill="x", padx=10, pady=(4, 8))
+        self._graph.bind("<Configure>", lambda e: self._draw_speed_graph())
+
+        box = tk.Frame(self._panel, bg=pal.frame)
+        box.pack(fill="both", expand=True, padx=10)
+        self._detail_box = box
+        self._detail_rows: list[tuple[tk.Label, tk.Label]] = []
+        for i in range(DETAIL_ROWS):
+            lbl = tk.Label(box, text="", anchor="w", bg=pal.frame,
+                           fg=pal.text_dim, font=("Segoe UI", 8))
+            val = tk.Label(box, text="", anchor="w", justify="left",
+                           bg=pal.frame, fg=pal.text,
+                           font=("Segoe UI", 9),
+                           wraplength=self._wrap_len())
+            lbl.grid(row=i, column=0, sticky="nw", padx=(0, 6))
+            val.grid(row=i, column=1, sticky="nw", pady=(0, 3))
+            self._detail_rows.append((lbl, val))
+        box.columnconfigure(1, weight=1)
+
+        self._panel_hint = tk.Label(
+            self._panel, text="Selecione uma tarefa", anchor="w",
+            bg=pal.frame, fg=pal.text_dim, font=("Segoe UI", 9))
+        self._panel_hint.pack(side="bottom", anchor="w", padx=10,
+                              pady=(0, 8))
+
+        if self._panel_visible:
+            self._pack_panel()
+
+    def _wrap_len(self) -> int:
+        """Largura p/ quebrar o texto do painel (acompanha a alça)."""
+        return max(120, int(self._panel_width) - 110)
+
+    def _pack_panel(self):
+        self._handle.pack(side="right", fill="y", padx=(6, 0))
+        self._panel.pack(side="right", fill="y")
+
+    def _on_panel_drag(self, event):
+        try:
+            right = self._body.winfo_rootx() + self._body.winfo_width()
+        except tk.TclError:
+            return
+        w = clamp_panel_width(right - event.x_root)
+        if w == self._panel_width:
+            return
+        self._panel_width = w
+        self._panel.configure(width=w)
+        for _lbl, val in getattr(self, "_detail_rows", []):
+            val.configure(wraplength=self._wrap_len())
+        self._draw_speed_graph()
+
+    def _on_panel_drag_end(self, _event=None):
+        self.config_app.gui_panel_width = int(self._panel_width)
+        try:
+            self.config_app.save()
+        except OSError:
+            pass
+
+    def _toggle_panel(self, show: bool | None = None):
+        """Menu Ver → Painel de detalhes (Alt+P); persiste a escolha."""
+        visivel = (not self._panel_visible) if show is None else bool(show)
+        self._panel_visible = visivel
+        if visivel:
+            self._pack_panel()
+            self._draw_speed_graph()
+        else:
+            self._panel.pack_forget()
+            self._handle.pack_forget()
+        try:
+            self._var_panel.set(visivel)
+        except (AttributeError, tk.TclError):
+            pass
+        self.config_app.gui_panel = visivel
+        try:
+            self.config_app.save()
+        except OSError:
+            pass
+        self._status("Painel de detalhes "
+                     + ("exibido." if visivel else "oculto."))
+
+    def _apply_panel_theme(self):
+        pal = self.pal
+        self._handle.configure(bg=pal.frame)
+        self._panel.configure(bg=pal.frame)
+        self._panel_title.configure(bg=pal.frame, fg=pal.text)
+        self._graph.configure(bg=pal.surface, highlightbackground=pal.border)
+        self._detail_box.configure(bg=pal.frame)
+        for lbl, val in getattr(self, "_detail_rows", []):
+            lbl.configure(bg=pal.frame, fg=pal.text_dim)
+            val.configure(bg=pal.frame, fg=pal.text)
+        self._panel_hint.configure(bg=pal.frame, fg=pal.text_dim)
+        self._draw_speed_graph()
+
+    def _update_panels(self, rows: list[dict], total_speed: float):
+        """Painel + gráfico: 1 amostra por refresh (mesmo ciclo da lista)."""
+        self._panel_rows = rows
+        self._speed_hist.push(total_speed)
+        self._draw_speed_graph()
+        self._render_details()
+
+    def _render_details(self, row: dict | None = None):
+        linhas = self.__dict__.get("_detail_rows")
+        if not linhas:
+            return
+        if row is None:
+            sel = self.tree.selection() if hasattr(self, "tree") else ()
+            row = self._rows_by_id.get(sel[0]) if sel else None
+        pairs = detail_rows(row)
+        for i, (lbl, val) in enumerate(linhas):
+            if i < len(pairs):
+                nome, texto = pairs[i]
+                lbl.configure(text=nome)
+                val.configure(text=texto)
+            else:
+                lbl.configure(text="")
+                val.configure(text="")
+        hint = self.__dict__.get("_panel_hint")
+        if hint is not None:
+            hint.configure(text="" if pairs else "Selecione uma tarefa")
+
+    def _draw_speed_graph(self):
+        """Desenha o histórico da velocidade total no Canvas do painel."""
+        g = self.__dict__.get("_graph")
+        if g is None:
+            return
+        pal = self.pal
+        try:
+            w, h = g.winfo_width(), g.winfo_height()
+        except tk.TclError:
+            return
+        if w <= 1:                      # ainda não mapeado (antes do mainloop)
+            w = max(60, int(self._panel_width) - 22)
+        if h <= 1:
+            h = 64
+        g.delete("all")
+        vals = self._speed_hist.values()
+        peak = max(self._speed_hist.peak(), 1.0)
+        for frac in (0.5, 1.0):         # grade: meio e topo
+            y = 4 + (h - 26) * (1 - frac)
+            g.create_line(2, y, w - 2, y, fill=pal.border, dash=(2, 3))
+        g.create_text(5, 3, anchor="nw", fill=pal.text_dim,
+                      font=("Segoe UI", 8),
+                      text=f"máx {human(int(self._speed_hist.peak()))}/s")
+        if len(vals) < 2:
+            return
+        base_y = h - 18
+        step = (w - 4) / max(1, GRAPH_POINTS - 1)
+        pts: list[float] = []
+        for i, v in enumerate(vals):
+            pts.extend((2 + i * step, base_y - (h - 28) * (v / peak)))
+        poly = [2, base_y, *pts, 2 + (len(vals) - 1) * step, base_y]
+        g.create_polygon(poly, fill=pal.accent, outline="", stipple="gray25")
+        g.create_line(pts, fill=pal.accent, width=2)
+
+    def _save_layout(self):
+        """Grava geometria/painel ao sair (nunca derruba o fechamento)."""
+        try:
+            geo = clamp_geometry(self.geometry(),
+                                 self.winfo_screenwidth(),
+                                 self.winfo_screenheight())
+            if geo:
+                self.config_app.gui_geometry = geo
+            self.config_app.gui_panel = bool(
+                getattr(self, "_panel_visible", True))
+            self.config_app.gui_panel_width = clamp_panel_width(
+                getattr(self, "_panel_width", PANEL_DEFAULT_W))
+            self.config_app.save()
+        except (tk.TclError, OSError, AttributeError):
+            pass
 
     def _build_statusbar(self):
         self.var_status = tk.StringVar(value="pronto")
@@ -495,11 +870,21 @@ class MinidmApp(_Root):
         m_file.add_command(label="Sair", command=self._really_quit)
         menubar.add_cascade(label="Arquivo", menu=m_file)
 
+        # layout (estilo IDM): liga/desliga o painel lateral de detalhes.
+        # A geometria da janela e a largura do painel são salvas ao sair.
+        m_view = tk.Menu(menubar, tearoff=0)
+        self._var_panel = tk.BooleanVar(value=self._panel_visible)
+        m_view.add_checkbutton(label="Painel de detalhes",
+                               accelerator="Alt+P", variable=self._var_panel,
+                               command=self._toggle_panel)
+        menubar.add_cascade(label="Ver", menu=m_view)
+
         m_help = tk.Menu(menubar, tearoff=0)
         m_help.add_command(label="Sobre", command=self._dlg_about)
         menubar.add_cascade(label="Ajuda", menu=m_help)
         self.config(menu=menubar)
         self.bind("<Control-n>", lambda e: self._dlg_add())
+        self.bind("<Alt-p>", lambda e: self._toggle_panel())
 
     def _toggle_autostart(self):
         """Checkbutton 'Iniciar com o sistema' do menu Arquivo.
@@ -819,6 +1204,12 @@ class MinidmApp(_Root):
             f" · {cfg.max_connections} conexões{lim}"
             f" · total {human(int(total_speed))}/s")
 
+        # painel lateral + gráfico (só na janela real: os testes de UI usam
+        # objetos fake sem widgets — atributo no __dict__ evita o
+        # __getattr__ recursivo do tkinter)
+        if "_speed_hist" in self.__dict__:
+            self._update_panels(rows, total_speed)
+
         if reschedule:
             self._schedule(REFRESH_MS, self._refresh)
 
@@ -1101,6 +1492,9 @@ class MinidmApp(_Root):
         """Seleção mudou: a seleção vence o hover (e atualiza toolbar)."""
         self._retag_row(getattr(self, "_hover_iid", None))
         self._update_toolbar_state()
+        render = getattr(self, "_render_details", None)
+        if render is not None:
+            render()
 
     def _hover_set(self, iid: str | None):
         """Move o realce p/ `iid` (sem ação se ainda é a mesma linha)."""
@@ -1643,6 +2037,7 @@ class MinidmApp(_Root):
                 "Sair mesmo assim?", parent=self):
             return
         self.sched.shutdown(wait=False)
+        self._save_layout()         # geometria + painel (próxima abertura)
         self.destroy()
 
     # ------------------------------------------------------- bandeja (tray)

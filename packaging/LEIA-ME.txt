@@ -10,6 +10,9 @@ WINDOWS
    publicado no GitHub.
 Obs.: fechar a janela some para a BANDEJA do Windows (os downloads
 continuam); duplo clique no ícone reabre e o menu "Sair" encerra.
+Janela: "Ver > Painel de detalhes" (Alt+P) mostra os campos da tarefa
+selecionada e o gráfico da velocidade total; tamanho/posição da janela
+e a largura do painel ficam salvos para a próxima abertura.
 
 LINUX / macOS
 -------------
