@@ -143,6 +143,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     downloadItem(msg.payload).then((res) => reply(res));
     return true;
   }
+  if (msg && msg.type === "send-url") {
+    // Alt+clique / barra flutuante no <video> (content.js)
+    if (msg.payload && msg.payload.url) markSent(msg.payload.url);
+    downloadItem(msg.payload).then((res) => reply(res));
+    return true;
+  }
   if (msg && msg.type === "analyze") {
     analyze(msg.payload).then((res) => reply(res));
     return true;
@@ -263,6 +269,75 @@ async function downloadItem(payload) {
 async function send(payload) {
   return downloadItem(payload);
 }
+
+// --------------------------------------- assumir downloads do navegador
+// (opção `takeover`, desligada por padrão). O IDM "pega" o download antes
+// do navegador; aqui cancelamos o download do Chrome e mandamos o MESMO
+// link para o minidm, com referer/cookies. Se a API estiver offline, o
+// download segue no navegador — nunca perdemos o arquivo.
+function baseName(url) {
+  try {
+    const u = new URL(url);
+    const name = u.pathname.split("/").filter(Boolean).pop() || "";
+    return decodeURIComponent(name);
+  } catch (e) {
+    return "";
+  }
+}
+
+// URLs mandadas pela barra/Alt+clique há pouco. O Chrome às vezes baixa o
+// link sozinho no Alt+clique (atalho nativo): sem esta guarda o takeover
+// pegaria esse download e enfileiraria o MESMO link duas vezes.
+const RECENT_MS = 15000;
+const recentSends = new Map();
+
+function markSent(url) {
+  const now = Date.now();
+  recentSends.set(url, now);
+  for (const [u, t] of recentSends) {
+    if (now - t > RECENT_MS) recentSends.delete(u);
+  }
+}
+
+chrome.downloads.onCreated.addListener(async (item) => {
+  const st = await dmSettings();
+  if (!st.takeover) return;
+  const url = item.url || "";
+  if (!/^https?:/i.test(url)) return;
+  // já foi mandado pelo Alt+clique/barra (o Chrome pode ter baixado junto)
+  if (recentSends.has(url) && Date.now() - recentSends.get(url) < RECENT_MS) {
+    return;
+  }
+  // "Salvar página" (text/html) fica com o navegador: não é um arquivo.
+  // No onCreated o mime às vezes ainda vem vazio — o final da URL também
+  // denuncia uma página.
+  const mime = (item.mime || "").toLowerCase();
+  let path = "";
+  try { path = new URL(url).pathname.toLowerCase(); } catch (e) { /* url exótica */ }
+  if (mime.startsWith("text/html") || path.endsWith(".html") ||
+      path.endsWith(".htm") || path.endsWith("/")) return;
+  // download criado pela própria extensão (fallback abaixo) — não pega 2x
+  if (item.byExtensionId === chrome.runtime.id) return;
+  if (!(await probeApi())) {
+    notify("API offline", "baixando pelo navegador (o minidm não respondeu)");
+    return;                                  // deixa o Chrome terminar
+  }
+  try {
+    await chrome.downloads.cancel(item.id);
+    await chrome.downloads.erase({ id: item.id });
+  } catch (e) { /* o download já tinha terminado/cancelado */ }
+  const name = baseName(url);
+  const res = await downloadItem({
+    url,
+    referer: item.referrer || "",
+    page_title: name,
+    filename: name,
+  });
+  if (!res.ok) {
+    // minidm recusou (DRM/URL inválida): devolve o download ao navegador
+    chrome.downloads.download({ url });
+  }
+});
 
 function notify(title, message) {
   // opção `notifications` da página de opções (padrão: ligada)

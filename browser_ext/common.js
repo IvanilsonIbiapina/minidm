@@ -14,7 +14,7 @@ const DM_DEFAULTS = Object.freeze({
   apiPort: 9742,         // porta da API local (config `api_port` do minidm)
   notifications: true,   // aviso do sistema ao enfileirar um download
   badge: true,           // contador de mídias no ícone (por aba)
-  takeover: false,       // assumir downloads do navegador (em breve)
+  takeover: false,       // assumir downloads do navegador (opt-in)
 });
 
 let _dmSettings = null;

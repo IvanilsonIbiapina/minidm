@@ -1,9 +1,9 @@
 // options.js — página de opções da extensão.
 //
 // Guarda em `chrome.storage.sync` (via common.js): porta da API, contador
-// no ícone, notificações e o "assumir downloads" (ainda desligado: chega
-// na próxima versão). O background lê as mesmas chaves — não há porta
-// fixa no código.
+// no ícone, notificações e o "assumir downloads" (opt-in: o background
+// cancela o download do Chrome e manda o mesmo link para o minidm). O
+// background lê as mesmas chaves — não há porta fixa no código.
 //
 // "Testar conexão" faz GET /status com X-MiniDM-Ext (a API marca a
 // extensão como vista, o que também esconde o guia de 1º uso da webui).
@@ -36,9 +36,9 @@ async function save() {
     apiPort: port,
     badge: $("#badge").checked,
     notifications: $("#notifications").checked,
-    // o takeover segue desligado: o checkbox está desabilitado até a
-    // versão que assume os downloads (não grava o que a UI não permite)
-    takeover: false,
+    // "assumir downloads": o background cancela o download do Chrome e
+    // reenvia o mesmo link para o minidm (API offline = segue no navegador)
+    takeover: $("#takeover").checked,
   };
   try {
     await chrome.storage.sync.set(settings);

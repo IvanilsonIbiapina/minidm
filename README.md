@@ -719,15 +719,28 @@ python -m minidm ext uninstall   # remove a política escrita por `install`
 
 Com o `minidm daemon`/`serve` rodando (ou **API do navegador** marcado na
 GUI), a extensão captura vídeos da navegação e o painel (ícone) mostra as
-qualidades. Botão direito → **Enviar para o minidm**.
+qualidades. Três atalhos, como no IDM:
+
+- **barra flutuante** — ao passar o mouse num player grande (`<video>`
+  ≥ 220×120) aparece **⤓ Baixar com minidm** no canto do vídeo. Mídia
+  servida direto (mp4/m3u8/mpd) vai pela URL exata; `blob:`/MSE (YouTube…)
+  vai como página e o yt-dlp resolve. Funciona em players SPA (o
+  `MutationObserver` pega o vídeo criado depois);
+- **Alt+clique** em qualquer link manda a URL para o minidm sem abri-la;
+- **botão direito** → **Enviar para o minidm** (link ou página).
+
+**Assumir downloads** (opção `takeover`, desligada por padrão): quando o
+Chrome começa um download http(s), a extensão cancela e manda o mesmo link
+— com referer e cookies — para o minidm. Se a API não responde, o download
+segue no navegador (nunca se perde o arquivo); "Salvar página" (text/html)
+e o que a própria extensão baixou ficam de fora.
 
 **Opções da extensão** (`common.js` + `options.html`, aba própria ou botão
 ⚙ do popup): porta da API local (com **Testar conexão**), contador de mídias
-no ícone, notificações e o **assumir downloads do navegador** (desligado até
-a próxima versão). As preferências ficam em `chrome.storage.sync` — não há
-porta fixa no código: se você mudou `api_port` no minidm, informe a mesma
-porta aqui. O `host_permissions` da extensão cobre `http://127.0.0.1/*`
-(qualquer porta).
+no ícone, notificações e o **assumir downloads do navegador**. As
+preferências ficam em `chrome.storage.sync`; não há porta fixa no código —
+se você mudou `api_port` no minidm, informe a mesma porta aqui. O
+`host_permissions` da extensão cobre `http://127.0.0.1/*` (qualquer porta).
 
 **Primeiro uso**: a webui abre um banner "Conecte a extensão do navegador"
 (com o caminho da pasta no clipboard pelo **Guia manual**, ou política
@@ -898,7 +911,7 @@ minidm/
   dashboard.py   TUI (rich)
   daemon.py      scheduler + clipboard + API
   browser_ext/   extensão MV3 (captura + Salvar como + perfil + API)
-tests/           762 testes (engine, stream, mídia, DRM, yt-dlp (CLI + runner + downloader in-process), integrações yt-dlp A–F, perfis/templates de nome (ponto no título × extensão), categorias (incl. pasta Torrents), deps (incl. runtime JS e ffmpeg do APK + auto_delegate sem yt-dlp em magnet), fila multi-processo + reorder + gate de concorrência ao vivo, nome em paralelo (before_dl + resolve em segundo plano), mux, HLS ao vivo, FTP/SFTP, torrent (aria2 RPC + watchdog de metadados + params do addTorrent/magnet byte a byte + lista de arquivos e aviso dn≠info.name + seguimento do followedBy do magnet + espaço em disco + retry de RPC), spotify (metadados embed/oEmbed + match por duração + recusa DRM em todas as entradas), API (incl. /open + /browse + /task + /config atômico + /ext + segurança Origin/Host contra CSRF/rebinding), GUI/ETA/progresso/tema/DnD/player/snapshot em thread/seletor de pastas, extensão do navegador + conteúdo do popup (caixa em cima/qualidade) + guia 1º uso (X-MiniDM-Ext) + oferta de instalação no 1º uso (ext_setup_done) + opções da extensão (porta/badge/notificações em storage.sync), autostart (registro/XDG), atalhos no Menu Iniciar (PowerShell COM/XDG), modo portable (portable.flag → ./data), share ACTION_SEND, webui (qualidade/destino/busca/interações da fila/configurações/guia da extensão), Android (SAF/ponte Java + tray/pub))
+tests/           780 testes (engine, stream, mídia, DRM, yt-dlp (CLI + runner + downloader in-process), integrações yt-dlp A–F, perfis/templates de nome (ponto no título × extensão), categorias (incl. pasta Torrents), deps (incl. runtime JS e ffmpeg do APK + auto_delegate sem yt-dlp em magnet), fila multi-processo + reorder + gate de concorrência ao vivo, nome em paralelo (before_dl + resolve em segundo plano), mux, HLS ao vivo, FTP/SFTP, torrent (aria2 RPC + watchdog de metadados + params do addTorrent/magnet byte a byte + lista de arquivos e aviso dn≠info.name + seguimento do followedBy do magnet + espaço em disco + retry de RPC), spotify (metadados embed/oEmbed + match por duração + recusa DRM em todas as entradas), API (incl. /open + /browse + /task + /config atômico + /ext + segurança Origin/Host contra CSRF/rebinding), GUI/ETA/progresso/tema/DnD/player/snapshot em thread/seletor de pastas, extensão do navegador + conteúdo do popup (caixa em cima/qualidade) + guia 1º uso (X-MiniDM-Ext) + oferta de instalação no 1º uso (ext_setup_done) + opções da extensão (porta/badge/notificações em storage.sync) + captura estilo IDM (assumir downloads/Alt+clique/barra no player), autostart (registro/XDG), atalhos no Menu Iniciar (PowerShell COM/XDG), modo portable (portable.flag → ./data), share ACTION_SEND, webui (qualidade/destino/busca/interações da fila/configurações/guia da extensão), Android (SAF/ponte Java + tray/pub))
 e2e_mux_real.py  E2E real do mux (ffmpeg gera a mídia e mescla)
 e2e_live_real.py E2E real do HLS ao vivo (playlist que cresce + mux ao vivo)
 e2e_ftp_real.py  E2E real de FTP/SFTP (scheduler -> engine remota -> retry 550)

@@ -41,8 +41,13 @@ no portable) — o %TEMP% do onefile some ao fechar.
 
 Opções da extensão (botão ⚙ do painel ou botão direito no ícone):
 porta da API local (Testar conexão), contador no ícone, notificações
-e "assumir downloads do navegador" (em breve). Se você mudou a porta
-nas configurações do minidm, informe a mesma porta nas opções.
+e "assumir downloads do navegador" (desligado por padrão: o Chrome
+cancela e o link vem para o minidm; se a API não responde, o
+download segue no navegador). Se você mudou a porta nas
+configurações do minidm, informe a mesma porta nas opções.
+
+Captura: a barra "Baixar com minidm" aparece no canto do player ao
+passar o mouse; Alt+clique manda qualquer link direto para o minidm.
 
 LINHA DE COMANDO (minidm.exe / minidm)
 ---------------------------------------

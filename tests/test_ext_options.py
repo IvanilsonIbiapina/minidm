@@ -130,10 +130,11 @@ class OptionsPageTest(unittest.TestCase):
         self.assertIn(b"min-height: 36px", html)
         self.assertIn(b":focus-visible", html)
 
-    def test_takeover_em_breve(self):
+    def test_takeover_ligado(self):
         html = _read("options.html")
-        self.assertRegex(html, rb'id="takeover"[^>]*disabled')
-        self.assertIn(b"em breve", html)
+        # a Frente B ligou a opção: nada de checkbox desabilitado
+        self.assertRegex(html, rb'id="takeover"[^>]*type="checkbox"')
+        self.assertNotRegex(html, rb'id="takeover"[^>]*disabled')
 
     def test_opcoes_js_salva_e_testa(self):
         js = _read("options.js")
@@ -141,8 +142,8 @@ class OptionsPageTest(unittest.TestCase):
         self.assertIn(b"X-MiniDM-Ext", js)
         self.assertIn(b"/status", js)
         self.assertIn(b"setStatus(", js)
-        # não grava takeover ligado sem a UI permitir
-        self.assertIn(b"takeover: false", js)
+        # o takeover agora vem do checkbox (Frente B)
+        self.assertIn(b'takeover: $("#takeover").checked', js)
 
 
 if __name__ == "__main__":
