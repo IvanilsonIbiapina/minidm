@@ -519,6 +519,7 @@ O que dá pra fazer na janela:
 | **Gráfico de velocidade** | no topo do painel, o histórico da velocidade **total** da fila (~1 min, 2 amostras/s) com o pico — a "sismógrafo" do IDM |
 | **Layout persistido** | tamanho/posição da janela, visibilidade do painel e a **largura dele** (arraste a alça) ficam em `gui_geometry`/`gui_panel`/`gui_panel_width`; janela salva fora da tela volta para dentro |
 | **Fechar para a bandeja** | fechar a janela **some para a bandeja do Windows** (fila e API seguem rodando); duplo clique no ícone reabre, botão direito → **Sair** encerra de verdade (`close_to_tray`) |
+| **Ícone do app** | a mesma seta azul do `.exe` aparece na **barra de tarefas/Alt+Tab** (janela e diálogos, `wm iconbitmap -default`), na **barra de título** e nos **ícones ocultos** da bandeja (`LoadImageW` no `.ico` multi-tamanho 16…256 px); sem PIL/ícone, cai no padrão do sistema |
 | Ajustar tudo | **Configurações…** — concorrência, banda, retries, proxy, cookies, verificação |
 
 `minidm-gui-debug.bat` abre o mesmo com janela de terminal, para ver mensagens.
@@ -597,7 +598,9 @@ Notas do empacotamento (`packaging/`):
   própria segue funcionando para arquivos diretos e formatos
   progressivos) — `minidm deps` mostra o que falta;
 * `browser_ext/` vai dentro do bundle (a API local serve a extensão);
-* ícone gerado por código: `python packaging/make_icon.py` (PIL, sem asset);
+* ícone gerado por código: `python packaging/make_icon.py` (PIL, sem asset) —
+  o mesmo `.ico` vai embutido no `.exe`, na janela/barra de tarefas
+  (`wm iconbitmap`) e na bandeja/ícones ocultos (`LoadImageW`);
 * dependências: `pip install -r packaging/requirements.txt`.
 
 ### Android (APK + Termux)
@@ -922,7 +925,7 @@ minidm/
   dashboard.py   TUI (rich)
   daemon.py      scheduler + clipboard + API
   browser_ext/   extensão MV3 (captura + Salvar como + perfil + API)
-tests/           812 testes (engine, stream, mídia, DRM, yt-dlp (CLI + runner + downloader in-process), integrações yt-dlp A–F, perfis/templates de nome (ponto no título × extensão), categorias (incl. pasta Torrents), deps (incl. runtime JS e ffmpeg do APK + auto_delegate sem yt-dlp em magnet), fila multi-processo + reorder + gate de concorrência ao vivo, nome em paralelo (before_dl + resolve em segundo plano), mux, HLS ao vivo, FTP/SFTP, torrent (aria2 RPC + watchdog de metadados + params do addTorrent/magnet byte a byte + lista de arquivos e aviso dn≠info.name + seguimento do followedBy do magnet + espaço em disco + retry de RPC + seleção de arquivos com select-file (add/changeOption/API/GUI)), spotify (metadados embed/oEmbed + match por duração + recusa DRM em todas as entradas), API (incl. /open + /browse + /task + /config atômico + /ext + segurança Origin/Host contra CSRF/rebinding), GUI/ETA/progresso/tema/DnD/player/snapshot em thread/seletor de pastas/painel de detalhes + grafico de velocidade + layout persistido, extensão do navegador + conteúdo do popup (caixa em cima/qualidade) + guia 1º uso (X-MiniDM-Ext) + oferta de instalação no 1º uso (ext_setup_done) + opções da extensão (porta/badge/notificações em storage.sync) + captura estilo IDM (assumir downloads/Alt+clique/barra no player), autostart (registro/XDG), atalhos no Menu Iniciar (PowerShell COM/XDG), modo portable (portable.flag → ./data), share ACTION_SEND, webui (qualidade/destino/busca/interações da fila/configurações/guia da extensão), Android (SAF/ponte Java + tray/pub))
+tests/           828 testes (engine, stream, mídia, DRM, yt-dlp (CLI + runner + downloader in-process), integrações yt-dlp A–F, perfis/templates de nome (ponto no título × extensão), categorias (incl. pasta Torrents), deps (incl. runtime JS e ffmpeg do APK + auto_delegate sem yt-dlp em magnet), fila multi-processo + reorder + gate de concorrência ao vivo, nome em paralelo (before_dl + resolve em segundo plano), mux, HLS ao vivo, FTP/SFTP, torrent (aria2 RPC + watchdog de metadados + params do addTorrent/magnet byte a byte + lista de arquivos e aviso dn≠info.name + seguimento do followedBy do magnet + espaço em disco + retry de RPC + seleção de arquivos com select-file (add/changeOption/API/GUI)), spotify (metadados embed/oEmbed + match por duração + recusa DRM em todas as entradas), API (incl. /open + /browse + /task + /config atômico + /ext + segurança Origin/Host contra CSRF/rebinding), GUI/ETA/progresso/tema/DnD/player/snapshot em thread/seletor de pastas/painel de detalhes + grafico de velocidade + layout persistido, extensão do navegador + conteúdo do popup (caixa em cima/qualidade) + guia 1º uso (X-MiniDM-Ext) + oferta de instalação no 1º uso (ext_setup_done) + opções da extensão (porta/badge/notificações em storage.sync) + captura estilo IDM (assumir downloads/Alt+clique/barra no player), autostart (registro/XDG), atalhos no Menu Iniciar (PowerShell COM/XDG), modo portable (portable.flag → ./data), share ACTION_SEND, webui (qualidade/destino/busca/interações da fila/configurações/guia da extensão), Android (SAF/ponte Java + tray/pub))
 e2e_mux_real.py  E2E real do mux (ffmpeg gera a mídia e mescla)
 e2e_live_real.py E2E real do HLS ao vivo (playlist que cresce + mux ao vivo)
 e2e_ftp_real.py  E2E real de FTP/SFTP (scheduler -> engine remota -> retry 550)

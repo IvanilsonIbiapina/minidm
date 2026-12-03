@@ -173,6 +173,44 @@ class TestGuiFecharParaBandeja(unittest.TestCase):
         f._schedule.assert_called_once()
 
 
+class TestIconeDaBandeja(unittest.TestCase):
+    """setup_tray entrega o .ico do app (bandeja/ícones ocultos)."""
+
+    @classmethod
+    def setUpClass(cls):
+        if tkinter is None:
+            raise unittest.SkipTest("GUI precisa de tkinter")
+
+    def test_setup_tray_passa_o_ico_do_app(self):
+        from minidm.gui import MinidmApp
+        f = MinidmApp.__new__(MinidmApp)      # sem __init__ (sem janela)
+        f.config_app = AppConfig(data_dir="C:/dados")
+        f._schedule = mock.Mock(return_value="iid")
+        with mock.patch("minidm.gui.ensure_ico",
+                        return_value="C:/dados/minidm.ico") as ico, \
+                mock.patch("minidm.gui.TrayIcon") as cls:
+            cls.return_value.show.return_value = True
+            MinidmApp.setup_tray(f)
+        ico.assert_called_once_with("C:/dados")
+        cls.assert_called_once_with(tip="minidm",
+                                    icon_path="C:/dados/minidm.ico")
+        self.assertIs(f._tray, cls.return_value)
+        f._schedule.assert_called_once()
+
+    def test_setup_tray_sem_bandeja_nao_agenda(self):
+        from minidm.gui import MinidmApp
+        f = MinidmApp.__new__(MinidmApp)
+        f.config_app = AppConfig(data_dir="C:/dados")
+        f._schedule = mock.Mock()
+        f._tray = None
+        with mock.patch("minidm.gui.ensure_ico", return_value=None), \
+                mock.patch("minidm.gui.TrayIcon") as cls:
+            cls.return_value.show.return_value = False
+            MinidmApp.setup_tray(f)
+        self.assertIsNone(f._tray)
+        f._schedule.assert_not_called()
+
+
 class TestCloseToTray(unittest.TestCase):
     """close_to_tray: liga por padrão e é tolerado pelo load()."""
 

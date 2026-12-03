@@ -12,9 +12,12 @@ via ctypes (sem dependências):
 
 Uso (gui.py):
 
-    tray = TrayIcon()
+    tray = TrayIcon(tip="minidm", icon_path=ensure_ico(data_dir))
     if tray.show():
         ... agenda `tray.poll()` de 300 em 300 ms ...
+
+O ícone da bandeja é o mesmo `.ico` do app (seta azul); sem ele cai no
+ícone padrão do sistema (`IDI_APPLICATION`).
 """
 
 from __future__ import annotations
@@ -41,6 +44,9 @@ CMD_OPEN = 1                # item "Abrir minidm" do menu
 CMD_QUIT = 2                # item "Sair"
 
 IDI_APPLICATION = 32512     # ícone padrão do sistema
+IMAGE_ICON = 1              # LoadImageW: tipo
+LR_LOADFROMFILE = 0x10      # LoadImageW: carrega do caminho
+LR_DEFAULTSIZE = 0x40       # LoadImageW: tamanho padrão do sistema
 NIM_ADD, NIM_DELETE = 0, 2
 NIF_MESSAGE, NIF_ICON, NIF_TIP = 0x1, 0x2, 0x4
 MF_STRING, MF_SEPARATOR = 0x0, 0x80
@@ -123,6 +129,22 @@ def action_for(message: int, code: int = 0) -> str | None:
     return None
 
 
+def load_hicon(user32, path: str | None, size: int = 0):
+    """HICON do ``.ico`` em ``path`` (LoadImageW), ou None.
+
+    Puro o suficiente p/ testar: recebe o ``user32`` já configurado.
+    ``size=0`` usa o tamanho padrão do sistema (16 px, DPI-aware).
+    """
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        flags = LR_LOADFROMFILE | (LR_DEFAULTSIZE if not size else 0)
+        h = user32.LoadImageW(None, path, IMAGE_ICON, size, size, flags)
+        return h or None
+    except Exception:
+        return None
+
+
 _WIN32 = None   # cache por processo
 
 
@@ -158,6 +180,10 @@ def _win32():
     user32.DispatchMessageW.restype = si
     user32.LoadIconW.argtypes = [u, u]
     user32.LoadIconW.restype = u
+    user32.LoadImageW.argtypes = [u, ctypes.c_wchar_p, u, i, i, u]
+    user32.LoadImageW.restype = u
+    user32.DestroyIcon.argtypes = [u]
+    user32.DestroyIcon.restype = i
     user32.CreatePopupMenu.argtypes = []
     user32.CreatePopupMenu.restype = u
     user32.AppendMenuW.argtypes = [u, k, k, ctypes.c_wchar_p]
@@ -182,8 +208,10 @@ def _win32():
 class TrayIcon:
     """Ícone de bandeja; fora do Windows (ou em falha) vira no-op."""
 
-    def __init__(self, tip: str = "minidm") -> None:
+    def __init__(self, tip: str = "minidm",
+                 icon_path: str | None = None) -> None:
         self._tip = tip
+        self._icon_path = icon_path      # .ico do minidm (None = padrão)
         self._actions: "queue.Queue[str]" = queue.Queue()
         self._hwnd: int | None = None
         self._thread: threading.Thread | None = None
@@ -273,6 +301,7 @@ class TrayIcon:
         """Loop de mensagens da thread da bandeja."""
         shell32 = None
         nid = None
+        hicon = None            # HICON próprio (DestroyIcon no fim)
         try:
             user32, shell32, kernel32 = _win32()
             hinst = kernel32.GetModuleHandleW(None)
@@ -295,7 +324,9 @@ class TrayIcon:
             nid.uID = 1
             nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
             nid.uCallbackMessage = WM_TRAY
-            nid.hIcon = user32.LoadIconW(None, IDI_APPLICATION)
+            # o ícone do app (bandeja/ícones ocultos); sem ele, o padrão
+            hicon = load_hicon(user32, self._icon_path)
+            nid.hIcon = hicon or user32.LoadIconW(None, IDI_APPLICATION)
             nid.szTip = self._tip[:127]
             if not shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)):
                 return
@@ -312,6 +343,11 @@ class TrayIcon:
             if nid is not None and shell32 is not None:
                 try:
                     shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(nid))
+                except Exception:
+                    pass
+            if hicon:
+                try:
+                    ctypes.windll.user32.DestroyIcon(hicon)
                 except Exception:
                     pass
             self._hwnd = None

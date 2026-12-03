@@ -71,12 +71,16 @@ EXCLUDES = [
 ]
 
 # dados: browser_ext/ p/ a extensão do navegador servida pela API local;
-# webui/ p/ a UI web (página do APK e controle remoto no navegador)
+# webui/ p/ a UI web (página do APK e controle remoto no navegador);
+# minidm.ico p/ a janela e a bandeja carregarem o ícone do app (o mesmo
+# embutido no .exe pelo `icon=ICON` abaixo)
 datas = [
     (os.path.join(ROOT, "browser_ext"),
      "browser_ext"),
     (os.path.join(ROOT, "webui"),
      "webui"),
+    (ICON, "."),
+    (os.path.join(ROOT, "packaging", "minidm.png"), "."),
 ] + ytdlp_datas
 
 analysis = Analysis(

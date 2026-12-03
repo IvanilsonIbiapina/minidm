@@ -76,13 +76,16 @@ def _readme() -> Optional[str]:
 def _icon() -> Optional[str]:
     """Ícone ``.png`` para o desktop entry (Linux), ou None.
 
-    No bundle o ícone vai embutido no próprio exe (PyInstaller), então
-    só se houver um .png solto ao lado — em dev, ``packaging/``.
+    No bundle o ícone vai embutido no próprio exe (PyInstaller) e também
+    nos dados (`_MEIPASS/minidm.png`, usado pelo .desktop do tar.gz);
+    em desenvolvimento fica em ``packaging/``.
     """
     exedir = os.path.dirname(os.path.abspath(sys.executable))
+    meipass = getattr(sys, "_MEIPASS", "")
     for c in (os.path.join(exedir, "minidm.png"),
+              os.path.join(meipass, "minidm.png") if meipass else "",
               os.path.join(os.getcwd(), "packaging", "minidm.png")):
-        if os.path.isfile(c):
+        if c and os.path.isfile(c):
             return os.path.normpath(c)
     return None
 

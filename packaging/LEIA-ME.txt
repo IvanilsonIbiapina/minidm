@@ -15,6 +15,8 @@ selecionada e o gráfico da velocidade total; tamanho/posição da janela
 e a largura do painel ficam salvos para a próxima abertura.
 Torrent: botão direito > "Arquivos do torrent..." escolhe o que baixar
 (em magnet a lista chega junto com os metadados).
+O ícone do minidm (seta azul) aparece na barra de tarefas, na barra de
+título e nos ícones ocultos da bandeja — é o mesmo do .exe no Explorer.
 
 LINUX / macOS
 -------------

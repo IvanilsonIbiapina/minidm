@@ -12,6 +12,9 @@ Recursos de interface:
 * **fila por arrasto**: arrumar as linhas reordena quem é o próximo
   (`store.reorder` + `queue_pos`); ↑/↓ no menu de contexto também;
 * ícones gerados em tempo de execução (PIL, `minidm.icons`);
+* **ícone do app** (`minidm.appicon`): barra de tarefas/Alt+Tab e
+  diálogos herdando o `.ico` multi-tamanho (`wm iconbitmap -default`) e
+  a bandeja/ícones ocultos com o mesmo desenho;
 * **painel lateral de detalhes** (estilo IDM): campos da tarefa
   selecionada + gráfico da velocidade total, com largura arrastável;
 * **layout persistido**: geometria da janela, painel visível/oculto e
@@ -40,6 +43,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from minidm import __version__, clipboard as clipboard_mod
 from minidm import theme as theme_mod
+from minidm.appicon import apply_window_icon, ensure_ico
 from minidm.config import AppConfig
 from minidm.dashboard import eta, eta_seconds, human
 from minidm.dnd import bind_drop, urls_from_clipboard, urls_from_drop
@@ -325,6 +329,9 @@ class MinidmApp(_Root):
 
         self.config_app = AppConfig.load()
         self.pal = theme_mod.resolve(self.config_app.theme)
+        # ícone do app na janela/barra de tarefas (a bandeja reaproveita
+        # o mesmo .ico em setup_tray)
+        apply_window_icon(self, self.config_app.data_dir)
         # layout salvo (estilo IDM): tamanho/posição da janela + painel
         geo = clamp_geometry(getattr(self.config_app, "gui_geometry", ""),
                              self.winfo_screenwidth(),
@@ -2098,7 +2105,8 @@ class MinidmApp(_Root):
         Fora do Windows (ou se falhar) `show()` devolve False e o
         fechar da janela continua saindo normal.
         """
-        tray = TrayIcon(tip="minidm")
+        tray = TrayIcon(tip="minidm",
+                        icon_path=ensure_ico(self.config_app.data_dir))
         if tray.show():
             self._tray = tray
             self._schedule(300, self._poll_tray)
